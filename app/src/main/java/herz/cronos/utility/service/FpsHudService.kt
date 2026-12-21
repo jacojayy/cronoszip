@@ -81,7 +81,7 @@ class FpsHudService : Service() {
         }
     }
 
-    private val frameCallback = object : Choreographer.FrameCallback {
+    private val frameCallback: Choreographer.FrameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!meterRunning) return
             val last = lastFrameNanos
@@ -104,6 +104,8 @@ class FpsHudService : Service() {
             choreographer.postFrameCallback(frameCallback)
         }
     }
+
+    override fun onBind(intent: Intent?): android.os.IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
