@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["hatchzip-core", "cronoszip-jni"]
+members = ["hatchzip-core", "cronoszip-jni", "cronos-vpn"]
 
 [profile.release]
 opt-level = 3

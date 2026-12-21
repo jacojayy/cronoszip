@@ -1,4 +1,5 @@
 mod compress;
+mod vpn;
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

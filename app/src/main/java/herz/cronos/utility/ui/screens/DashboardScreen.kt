@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +130,8 @@ import herz.cronos.utility.util.FileOpener
 import herz.cronos.utility.util.formatBytes
 import herz.cronos.utility.util.isArchive
 import herz.cronos.utility.util.requestAllFilesAccess
+import herz.cronos.utility.vpn.WarpVpnManager
+import herz.cronos.utility.vpn.WarpVpnStatus
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -166,9 +170,11 @@ fun DashboardScreen(
     @Suppress("UNUSED_PARAMETER") onOpenExtract: () -> Unit,
     onOpenBackupApps: () -> Unit,
     onOpenLan: () -> Unit,
+    onOpenVpn: () -> Unit,
     onOpenArchive: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val vpnState by WarpVpnManager.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val configuration = LocalConfiguration.current
     val compact = configuration.screenWidthDp < 360
@@ -223,6 +229,19 @@ fun DashboardScreen(
         BentoSpec("Downloads", "Recent files", Icons.Rounded.Download, Color(0xFF38BDF8)) { onOpenBrowse("Downloads", null) },
         BentoSpec("Quick Share", "Wi-Fi & FTP", Icons.Rounded.Wifi, Color(0xFF2DD4BF), onOpenLan),
         BentoSpec("Backup Apps", "Export APK", Icons.Rounded.Apps, Success, onOpenBackupApps),
+        BentoSpec(
+            "WARP VPN",
+            when (vpnState.status) {
+                WarpVpnStatus.Connected -> "Connected"
+                WarpVpnStatus.Connecting -> "Connecting…"
+                WarpVpnStatus.Preparing -> "Preparing…"
+                WarpVpnStatus.Error -> "Tap to retry"
+                WarpVpnStatus.Disconnected -> "Cloudflare WireGuard"
+            },
+            Icons.Rounded.Shield,
+            Color(0xFFF6821F),
+            onOpenVpn,
+        ),
     )
 
     val quickMediaRow = listOf(
@@ -298,6 +317,7 @@ fun DashboardScreen(
                             pair.forEach { item ->
                                 BentoPrimaryCard(spec = item, modifier = Modifier.weight(1f))
                             }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                     Row(
@@ -375,6 +395,7 @@ fun DashboardScreen(
                         pair.forEach { item ->
                             BentoPrimaryCard(spec = item, modifier = Modifier.weight(1f))
                         }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
 

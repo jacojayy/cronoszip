@@ -90,12 +90,15 @@ import rikka.shizuku.Shizuku
 import herz.cronos.utility.ui.components.bounceClick
 import herz.cronos.utility.ui.components.staggeredEntrance
 import herz.cronos.utility.service.CacheCleanerAccessibilityService
+import herz.cronos.utility.vpn.WarpVpnManager
+import herz.cronos.utility.vpn.WarpVpnStatus
 import androidx.compose.runtime.collectAsState
 
 @Composable
 fun SettingsScreen(
     viewModel: CronosViewModel,
     onOpenTheme: () -> Unit,
+    onOpenVpn: () -> Unit,
 ) {
     val settings = viewModel.settings
     val context = LocalContext.current
@@ -111,6 +114,7 @@ fun SettingsScreen(
     var updateError by remember { mutableStateOf(false) }
     var foundUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     val scope = rememberCoroutineScope()
+    val vpnState by WarpVpnManager.state.collectAsState()
 
     fun refreshAccess(force: Boolean = false) {
         scope.launch {
@@ -259,6 +263,51 @@ fun SettingsScreen(
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                 }
 
+            }
+        }
+
+        item { SectionLabel("Network & Privacy") }
+        item {
+            GlassCard(modifier = Modifier.staggeredEntrance(2), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bounceClick(pressedScale = 0.98f, onClick = onOpenVpn)
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingIconBadge(Icons.Rounded.Shield, Color(0xFFF6821F))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("WARP VPN", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            when (vpnState.status) {
+                                WarpVpnStatus.Connected -> "Connected through Cloudflare WARP."
+                                WarpVpnStatus.Connecting, WarpVpnStatus.Preparing -> "Connecting…"
+                                WarpVpnStatus.Error -> vpnState.error ?: "Connection failed."
+                                WarpVpnStatus.Disconnected -> "Cloudflare WireGuard tunnel · 1.1.1.1 DNS"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    StatusPill(
+                        text = when (vpnState.status) {
+                            WarpVpnStatus.Connected -> "On"
+                            WarpVpnStatus.Connecting, WarpVpnStatus.Preparing -> "…"
+                            WarpVpnStatus.Error -> "Error"
+                            WarpVpnStatus.Disconnected -> "Off"
+                        },
+                        color = when (vpnState.status) {
+                            WarpVpnStatus.Connected -> Success
+                            WarpVpnStatus.Connecting, WarpVpnStatus.Preparing -> Warning
+                            WarpVpnStatus.Error -> Danger
+                            WarpVpnStatus.Disconnected -> TextSecondary
+                        },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                }
             }
         }
 

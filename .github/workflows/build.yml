@@ -379,3 +379,92 @@ jobs:
             app/build/outputs/apk/release/output-metadata.json
           if-no-files-found: error
           retention-days: 14
+
+  vpn-smoke:
+    name: Verify Cloudflare WARP VPN
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          key: vpn-smoke
+
+      - name: Build WARP probe
+        run: cargo build --manifest-path rust/Cargo.toml -p cronos-vpn --bin vpn-probe
+
+      - name: Register WARP and verify handshake + DNS data path
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="rust/target/debug/vpn-probe"
+          KEYGEN=$("$BIN" --keygen)
+          export KEYGEN
+          PUBLIC_KEY=$(python3 -c 'import json, os; print(json.loads(os.environ["KEYGEN"])["publicKey"])')
+          PRIVATE_KEY=$(python3 -c 'import json, os; print(json.loads(os.environ["KEYGEN"])["privateKey"])')
+          export PUBLIC_KEY
+          REG_BODY=$(python3 - <<'PY'
+          import json, os
+          print(json.dumps({
+              "key": os.environ["PUBLIC_KEY"],
+              "install_id": "",
+              "fcm_token": "",
+              "tos": "2021-09-14T13:50:00.000+02:00",
+              "model": "Android",
+              "serial_number": "",
+              "locale": "en_US",
+          }))
+          PY
+          )
+          REG_JSON=$(mktemp)
+          HTTP_CODE="000"
+          for attempt in 1 2 3; do
+            HTTP_CODE=$(curl -sS -o "$REG_JSON" -w "%{http_code}" \
+              -X POST "https://api.cloudflareclient.com/v0a2158/reg" \
+              -H "Content-Type: application/json" \
+              -H "Accept: application/json" \
+              -H "CF-Client-Version: a-6.11-2223" \
+              -H "User-Agent: okhttp/3.12.1" \
+              --data "$REG_BODY" || true)
+            if [[ "$HTTP_CODE" == 2* ]]; then break; fi
+            echo "WARP registration attempt $attempt failed: HTTP $HTTP_CODE"
+            head -c 300 "$REG_JSON" || true
+            echo
+            sleep 3
+          done
+          if [[ "$HTTP_CODE" != 2* ]]; then
+            echo "::error::Cloudflare WARP registration failed with HTTP $HTTP_CODE"
+            exit 1
+          fi
+          eval "$(python3 - "$REG_JSON" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          cfg = data["config"]
+          peer = cfg["peers"][0]
+          ep = peer.get("endpoint") or {}
+          host = (ep.get("host") or "").strip()
+          if not host or host.endswith(":0"):
+              v4 = (ep.get("v4") or "").strip()
+              if v4:
+                  parts = v4.rsplit(":", 1)
+                  host = parts[0] + ":2408" if len(parts) == 2 else v4 + ":2408"
+              else:
+                  host = "engage.cloudflareclient.com:2408"
+          def q(value):
+              return "'" + str(value).replace("'", "'\"'\"'") + "'"
+          print("export WARP_PEER_PUBLIC_KEY=" + q(peer["public_key"]))
+          print("export WARP_ENDPOINT=" + q(host))
+          print("export WARP_ADDRESS_V4=" + q(cfg["interface"]["addresses"]["v4"]))
+          print("export WARP_PRESHARED_KEY=" + q(peer.get("preshared_key") or ""))
+          PY
+          )"
+          export WARP_PRIVATE_KEY="$PRIVATE_KEY"
+          "$BIN"

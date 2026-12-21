@@ -34,6 +34,16 @@ internal object NativeBridge {
     external fun nativeCompress(config: String, callback: NativeEventCallback): String
 
     external fun nativeCancel()
+
+    external fun nativeVpnGenerateKey(): String
+
+    external fun nativeVpnOpenSocket(endpoint: String): Int
+
+    external fun nativeVpnStart(tunFd: Int, udpFd: Int, config: String): Boolean
+
+    external fun nativeVpnStop()
+
+    external fun nativeVpnStatus(): String
 }
 
 /** The Rust side calls onEvent with one small JSON object per event. */
