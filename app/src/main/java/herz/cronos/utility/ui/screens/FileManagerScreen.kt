@@ -257,37 +257,6 @@ private object FolderSizeCache {
     }
 }
 
-private val TEXT_EDITOR_EXTENSIONS = setOf(
-    "ini", "cfg", "conf", "config", "txt", "log", "json", "xml", "settings", "dxvk",
-    "properties", "prop", "sh", "bat", "cmd", "md", "yaml", "yml", "toml", "env",
-    "csv", "tsv", "reg", "desktop", "vdf", "acf", "sii", "ltx", "lua", "fx", "hlsl",
-    "glsl", "vert", "frag", "plist", "gradle", "kts", "kt", "java", "rs", "c", "h",
-    "cpp", "hpp", "py", "js", "ts", "jsx", "tsx", "html", "htm", "css", "scss",
-    "sql", "smali", "pro", "mk", "cmake", "gitignore", "editorconfig", "rc", "inf",
-    "manifest", "nfo", "readme", "license", "lst", "dat", "opt", "prefs",
-)
-
-private val KNOWN_BINARY_EXTENSIONS = setOf(
-    "apk", "xapk", "apks", "apkm", "zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz",
-    "bz2", "zst", "pkg", "dmg", "iso", "img", "bin", "exe", "dll", "so", "o", "a", "dex",
-    "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "ico", "mp4", "mkv", "avi",
-    "mov", "webm", "3gp", "mp3", "m4a", "flac", "ogg", "wav", "aac", "opus", "pdf",
-    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "ttf", "otf", "woff", "woff2", "db", "sqlite",
-)
-
-private fun isTextEditable(name: String): Boolean {
-    val ext = name.substringAfterLast('.', "").lowercase()
-    return ext in TEXT_EDITOR_EXTENSIONS || (name.startsWith(".") && !name.substring(1).contains('.'))
-}
-
-private fun isApkFile(name: String): Boolean =
-    name.endsWith(".apk", ignoreCase = true)
-
-private fun isKnownBinary(name: String): Boolean {
-    val ext = name.substringAfterLast('.', "").lowercase()
-    return name.contains('.') && ext.isNotEmpty() && ext in KNOWN_BINARY_EXTENSIONS
-}
-
 private enum class Category(val label: String, val extensions: Set<String>, val emptyText: String) {
     Images("Images", setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic"), "No image files found in internal storage."),
     Movies("Movies", setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v"), "No video files found in internal storage."),
@@ -301,7 +270,7 @@ private enum class Category(val label: String, val extensions: Set<String>, val 
     Downloads("Downloads", emptySet(), "No recent files found in Downloads."),
     Compress(
         "Archives",
-        setOf("zip", "7z", "tar", "gz", "tgz", "rar", "xz", "txz", "bz2", "tbz2", "tbz", "zst", "tzst", "z01", "pkg", "dmg", "iso"),
+        setOf("zip", "7z", "tar", "gz", "tgz", "rar", "xz", "txz", "bz2", "tbz2", "tbz", "zst", "tzst", "z01", "pkg"),
         "No supported archives found in internal storage.",
     ),
 }
@@ -922,12 +891,6 @@ fun FileManagerScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var sortMode by remember { mutableStateOf(SortMode.Name) }
     var descending by remember { mutableStateOf(false) }
-    var editingTextItem by remember { mutableStateOf<FileItem?>(null) }
-    var inspectApkPath by remember { mutableStateOf<String?>(null) }
-    var stagedCompareApk by remember { mutableStateOf<String?>(null) }
-    var activeApkCompare by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var stagedDiffItem by remember { mutableStateOf<FileItem?>(null) }
-    var activeDiffPair by remember { mutableStateOf<Pair<FileItem, FileItem>?>(null) }
     var showQuickCreateSheet by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
     var showQuickNewFolder by remember { mutableStateOf(false) }
@@ -1029,30 +992,12 @@ fun FileManagerScreen(
 
     fun handleOpenFile(item: FileItem) {
         if (item.directory) return
-        if (isTextEditable(item.name)) {
-            editingTextItem = item
-            return
-        }
         if (!XapkInstaller.isSplitBundle(item.name) && isArchive(item.name)) {
             handleOpenArchive(item)
             return
         }
-        val binary = isKnownBinary(item.name)
         if (SafStorage.isSaf(item.path)) {
-            val uri = Uri.parse(item.path)
-            if (!binary) {
-                scope.launch {
-                    val isText = withContext(Dispatchers.IO) { sniffUriIsText(context, uri, item.size) }
-                    if (isText) {
-                        editingTextItem = item
-                    } else {
-                        runCatching { context.startActivity(SafStorage.viewIntent(context, uri, null)) }
-                            .onFailure { message = "No app found to open ${item.name}." }
-                    }
-                }
-                return
-            }
-            runCatching { context.startActivity(SafStorage.viewIntent(context, uri, null)) }
+            runCatching { context.startActivity(SafStorage.viewIntent(context, Uri.parse(item.path), null)) }
                 .onFailure { message = "No app found to open ${item.name}." }
             return
         }
@@ -1062,13 +1007,6 @@ fun FileManagerScreen(
                 FileOpener.stageForAccess(context, item.path, item.size)
                     .onSuccess { staged ->
                         message = null
-                        if (!binary) {
-                            val isText = withContext(Dispatchers.IO) { sniffFileIsText(staged) }
-                            if (isText) {
-                                editingTextItem = item
-                                return@onSuccess
-                            }
-                        }
                         FileOpener.open(context, staged.absolutePath).onFailure { err ->
                             message = err.message ?: "Could not open ${item.name}."
                         }
@@ -1076,19 +1014,6 @@ fun FileManagerScreen(
                     .onFailure { err ->
                         message = err.message ?: "Could not open ${item.name}."
                     }
-            }
-            return
-        }
-        if (!binary) {
-            scope.launch {
-                val isText = withContext(Dispatchers.IO) { sniffFileIsText(File(item.path)) }
-                if (isText) {
-                    editingTextItem = item
-                } else {
-                    FileOpener.open(context, item.path).onFailure { err ->
-                        message = err.message ?: "Could not open ${item.name}."
-                    }
-                }
             }
             return
         }
@@ -1763,7 +1688,7 @@ fun FileManagerScreen(
                         onOpenFile = ::handleOpenFile, onExtractArchive = ::handleOpenArchive, onCompress = ::promptCompressSingle,
                         onShare = { sharePaths(listOf(it.path)) },
                         onInstallBundle = ::handleInstallBundle,
-                        onEditText = { editingTextItem = it }, onInspectApk = { item -> inspectApkPath = item.path }, stagedDiffName = stagedDiffItem?.name, onCompareItem = { item -> val base = stagedDiffItem; if (base == null || base.path == item.path) { stagedDiffItem = item; message = "Selected ${item.name} for Diff — tap Compare on a second file." } else { activeDiffPair = base to item; stagedDiffItem = null } }, onMessage = { message = it }, onChanged = { refresh++ },
+                        onMessage = { message = it }, onChanged = { refresh++ },
                         onClipboard = ::setClipboard, onDelete = ::deletePaths,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
@@ -1774,7 +1699,7 @@ fun FileManagerScreen(
                         onOpenFile = ::handleOpenFile, onExtractArchive = ::handleOpenArchive, onCompress = ::promptCompressSingle,
                         onShare = { sharePaths(listOf(it.path)) },
                         onInstallBundle = ::handleInstallBundle,
-                        onEditText = { editingTextItem = it }, onInspectApk = { item -> inspectApkPath = item.path }, stagedDiffName = stagedDiffItem?.name, onCompareItem = { item -> val base = stagedDiffItem; if (base == null || base.path == item.path) { stagedDiffItem = item; message = "Selected ${item.name} for Diff — tap Compare on a second file." } else { activeDiffPair = base to item; stagedDiffItem = null } }, onMessage = { message = it }, onChanged = { refresh++ },
+                        onMessage = { message = it }, onChanged = { refresh++ },
                         onClipboard = ::setClipboard, onDelete = ::deletePaths,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
@@ -1786,7 +1711,7 @@ fun FileManagerScreen(
                     onOpenFile = ::handleOpenFile, onExtractArchive = ::handleOpenArchive, onCompress = ::promptCompressSingle,
                     onShare = { sharePaths(listOf(it.path)) },
                     onInstallBundle = ::handleInstallBundle,
-                    onEditText = { editingTextItem = it }, onInspectApk = { item -> inspectApkPath = item.path }, stagedDiffName = stagedDiffItem?.name, onCompareItem = { item -> val base = stagedDiffItem; if (base == null || base.path == item.path) { stagedDiffItem = item; message = "Selected ${item.name} for Diff — tap Compare on a second file." } else { activeDiffPair = base to item; stagedDiffItem = null } }, onMessage = { message = it }, onChanged = { refresh++ },
+                    onMessage = { message = it }, onChanged = { refresh++ },
                     onClipboard = ::setClipboard, onDelete = ::deletePaths,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1869,39 +1794,6 @@ fun FileManagerScreen(
                     },
                     onCopy = { if (split) transferSelected(false, destPane) else takeSelection(false) },
                     onMove = { if (split) transferSelected(true, destPane) else takeSelection(true) },
-                    canCompare = sel.selected.size == 2 && run {
-                        val items = sel.selected.map { path ->
-                            activeData.entries.firstOrNull { it.path == path }?.name ?: File(path).name
-                        }
-                        val allFiles = sel.selected.all { path ->
-                            val entry = activeData.entries.firstOrNull { it.path == path }
-                            entry?.directory != true && (SafStorage.isSaf(path) || File(path).isFile)
-                        }
-                        val bothApks = items.all { isApkFile(it) } && sel.selected.none { SafStorage.isSaf(it) || needsPrivilegedStage(it) }
-                        val bothTextSafe = items.none { isKnownBinary(it) }
-                        allFiles && (bothApks || bothTextSafe)
-                    },
-                    onCompare = {
-                        val pair = sel.selected.take(2).map { path ->
-                            activeData.entries.firstOrNull { it.path == path } ?: FileItem(
-                                name = File(path).name,
-                                path = path,
-                                directory = false,
-                                size = File(path).length(),
-                                modified = File(path).lastModified(),
-                                archive = false,
-                            )
-                        }
-                        if (pair.size == 2) {
-                            sel.selecting = false
-                            sel.selected.clear()
-                            if (isApkFile(pair[0].name) && isApkFile(pair[1].name)) {
-                                activeApkCompare = pair[0].path to pair[1].path
-                            } else {
-                                activeDiffPair = pair[0] to pair[1]
-                            }
-                        }
-                    },
                     onBatchRename = {
                         when {
                             sel.selected.isEmpty() -> message = "Tap items to select them first."
@@ -2071,71 +1963,6 @@ fun FileManagerScreen(
     Column(rootPadMod) {
         header()
         panes()
-    }
-
-    editingTextItem?.let { target ->
-        FileTextEditor(
-            item = target,
-            onSaved = {
-                message = "Saved ${target.name}."
-                refresh++
-            },
-            onError = { message = it },
-            onCompare = { current ->
-                editingTextItem = null
-                val base = stagedDiffItem
-                if (base != null && base.path != current.path) {
-                    activeDiffPair = base to current
-                    stagedDiffItem = null
-                } else {
-                    stagedDiffItem = current
-                    message = "Staged ${current.name} for Diff — open ⋮ on another file and tap Compare."
-                }
-            },
-            onDismiss = { editingTextItem = null },
-        )
-    }
-
-    inspectApkPath?.let { apkPath ->
-        ApkInspectorSheet(
-            apkPath = apkPath,
-            initialTab = 0,
-            stagedCompareApkName = stagedCompareApk?.let { File(it).name },
-            onCompareApk = {
-                val base = stagedCompareApk
-                if (base == null || base == apkPath) {
-                    stagedCompareApk = apkPath
-                    message = "Selected ${File(apkPath).name} — open Edit APK on a second APK and tap Compare APK."
-                } else {
-                    stagedCompareApk = null
-                    activeApkCompare = base to apkPath
-                }
-            },
-            onInstallApk = { pathToInstall ->
-                FileOpener.open(context, pathToInstall).onFailure { err ->
-                    message = err.message ?: "Could not launch APK installer."
-                }
-            },
-            onChanged = { refresh++ },
-            onMessage = { msg -> message = msg },
-            onDismiss = { inspectApkPath = null },
-        )
-    }
-
-    activeApkCompare?.let { (leftApk, rightApk) ->
-        ApkCompareSheet(
-            leftPath = leftApk,
-            rightPath = rightApk,
-            onDismiss = { activeApkCompare = null },
-        )
-    }
-
-    activeDiffPair?.let { (left, right) ->
-        FileDiffScreen(
-            leftItem = left,
-            rightItem = right,
-            onDismiss = { activeDiffPair = null },
-        )
     }
 
     if (showBatchRename) {
@@ -2505,10 +2332,6 @@ private fun PaneView(
     onCompress: (FileItem) -> Unit,
     onShare: (FileItem) -> Unit,
     onInstallBundle: (FileItem) -> Unit,
-    onEditText: (FileItem) -> Unit,
-    onInspectApk: (FileItem) -> Unit,
-    stagedDiffName: String?,
-    onCompareItem: (FileItem) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
     onClipboard: (List<String>, Boolean) -> Unit,
@@ -2792,34 +2615,10 @@ private fun PaneView(
                             onInstallBundle(item)
                         }
                     }
-                    if (!item.directory && isApkFile(item.name) && !SafStorage.isSaf(item.path) && !needsPrivilegedStage(item.path)) {
-                        ActionSheetRow(Icons.Rounded.Android, "Edit APK", CronosCyan) {
-                            actionItem = null
-                            onInspectApk(item)
-                        }
-                    }
                     if (isArch) {
                         ActionSheetRow(Icons.Rounded.Archive, "Extract archive", CronosCyan) {
                             actionItem = null
                             onExtractArchive(item)
-                        }
-                    }
-                    if (!item.directory && !isKnownBinary(item.name)) {
-                        ActionSheetRow(
-                            Icons.Rounded.Edit,
-                            if (isTextEditable(item.name)) "Edit / View Text" else "Open as Text / Config",
-                            CronosCyan,
-                        ) {
-                            actionItem = null
-                            onEditText(item)
-                        }
-                        ActionSheetRow(
-                            Icons.Rounded.CompareArrows,
-                            if (stagedDiffName != null && stagedDiffName != item.name) "Compare with $stagedDiffName" else "Compare (Diff)…",
-                            CronosBlue,
-                        ) {
-                            actionItem = null
-                            onCompareItem(item)
                         }
                     }
                     if (!item.directory) {
@@ -3790,11 +3589,9 @@ private fun SelectionDock(
     archiveCount: Int,
     split: Boolean,
     sideLabel: String,
-    canCompare: Boolean,
     onSelectAll: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
-    onCompare: () -> Unit,
     onBatchRename: () -> Unit,
     onShare: () -> Unit,
     onZip: () -> Unit,
@@ -3917,10 +3714,10 @@ private fun SelectionDock(
             SelectionActionTile(
                 icon = if (showMore) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.MoreHoriz,
                 label = "More",
-                tint = if (showMore || canCompare || archiveCount > 0) CronosCyan else TextSecondary,
+                tint = if (showMore || archiveCount > 0) CronosCyan else TextSecondary,
                 enabled = true,
                 highlighted = showMore,
-                badgeDot = !showMore && (canCompare || archiveCount > 0),
+                badgeDot = !showMore && archiveCount > 0,
                 modifier = Modifier.weight(1f),
                 onClick = { showMore = !showMore },
             )
@@ -3967,20 +3764,6 @@ private fun SelectionDock(
                         trigger(onExtract)
                     },
                 )
-                if (canCompare) {
-                    SelectionActionTile(
-                        icon = Icons.Rounded.CompareArrows,
-                        label = "Diff",
-                        tint = Success,
-                        enabled = true,
-                        highlighted = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            showMore = false
-                            trigger(onCompare)
-                        },
-                    )
-                }
             }
         }
     }

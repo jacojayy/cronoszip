@@ -139,8 +139,6 @@ gradle.taskGraph.whenReady {
 }
 
 dependencies {
-    implementation("org.tukaani:xz:1.10")
-    implementation("org.apache.commons:commons-compress:1.27.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -160,12 +158,8 @@ dependencies {
     implementation(libs.rikka.shizuku.api)
     implementation(libs.rikka.shizuku.provider)
 
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.ui)
-
     implementation(libs.zxing.android.embedded)
     implementation(libs.zxing.core)
-    implementation(libs.android.apksig)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation("junit:junit:4.13.2")

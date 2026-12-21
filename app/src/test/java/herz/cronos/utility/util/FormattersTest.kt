@@ -37,8 +37,6 @@ class FormattersTest {
         assertTrue(isArchive("backup.7z"))
         assertTrue(isArchive("release.RAR"))
         assertTrue(isArchive("archive.tar.zst"))
-        assertTrue(isArchive("disc.iso"))
-        assertTrue(isArchive("mac.dmg"))
         assertTrue(isArchive("ps4.pkg"))
         assertTrue(isArchive("split.z01"))
         assertTrue(isArchive("part.001"))
@@ -58,6 +56,5 @@ class FormattersTest {
         assertEquals("1h 1m", formatDuration(3660L))
         assertEquals("game.7z", fileName("/storage/emulated/0/Download/game.7z"))
         assertEquals("TAR.ZST", prettyFormat("tzst"))
-        assertEquals("ISO", prettyFormat("iso"))
     }
 }

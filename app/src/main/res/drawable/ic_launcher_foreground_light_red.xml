@@ -2,4 +2,4 @@
 <bitmap xmlns:android="http://schemas.android.com/apk/res/android"
     android:gravity="fill"
     android:src="@drawable/ic_cronos_logo"
-    android:tint="#FFFFFF" />
+    android:tint="#DC2626" />

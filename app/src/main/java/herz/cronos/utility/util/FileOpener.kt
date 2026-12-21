@@ -9,8 +9,6 @@ import androidx.core.content.FileProvider
 import herz.cronos.utility.data.ConflictPolicy
 import herz.cronos.utility.data.PrivilegedFileAccess
 import herz.cronos.utility.data.TransferKind
-import herz.cronos.utility.ui.viewer.MediaKinds
-import herz.cronos.utility.ui.viewer.MediaPlayerActivity
 import herz.cronos.utility.ui.viewer.PdfViewerActivity
 import herz.cronos.utility.ui.viewer.ViewerActivity
 import herz.cronos.utility.ui.viewer.ViewerTypes
@@ -23,7 +21,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 object FileOpener {
-    private const val MAX_PLAYLIST_ITEMS = 200
     private const val MAX_MEMORY_STAGE_BYTES = 32L * 1024L * 1024L
     private val installScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -80,11 +77,6 @@ object FileOpener {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 },
             )
-            return@runCatching
-        }
-
-        if (MediaKinds.isMedia(file.name)) {
-            openMedia(context, file)
             return@runCatching
         }
 
@@ -174,32 +166,6 @@ object FileOpener {
         if (unique.size == 1) return unique.first()
         val prefixes = unique.map { it.substringBefore('/') }.distinct()
         return if (prefixes.size == 1 && prefixes.first() != "*") "${prefixes.first()}/*" else "*/*"
-    }
-
-    private fun openMedia(context: Context, file: File) {
-        val all = file.parentFile
-            ?.listFiles { f -> f.isFile && MediaKinds.isSameKind(f.name, file.name) }
-            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
-            ?.map { it.absolutePath }
-            ?: listOf(file.absolutePath)
-
-        val queue = if (all.size <= MAX_PLAYLIST_ITEMS) {
-            all
-        } else {
-            val idx = all.indexOf(file.absolutePath).coerceAtLeast(0)
-            val half = MAX_PLAYLIST_ITEMS / 2
-            val start = (idx - half).coerceIn(0, (all.size - MAX_PLAYLIST_ITEMS).coerceAtLeast(0))
-            val end = (start + MAX_PLAYLIST_ITEMS).coerceAtMost(all.size)
-            all.subList(start, end)
-        }
-
-        context.startActivity(
-            Intent(context, MediaPlayerActivity::class.java).apply {
-                putExtra(MediaPlayerActivity.EXTRA_PATH, file.absolutePath)
-                putStringArrayListExtra(MediaPlayerActivity.EXTRA_PLAYLIST, ArrayList(queue))
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            },
-        )
     }
 
     fun mimeFor(name: String): String = mimeByExtension[extension(name)] ?: "*/*"
