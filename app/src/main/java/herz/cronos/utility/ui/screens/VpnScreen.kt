@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.VpnService
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,10 +40,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
 import herz.cronos.utility.engine.NativeBridge
 import herz.cronos.utility.service.WarpVpnService
 import herz.cronos.utility.ui.components.GlassCard
+import herz.cronos.utility.ui.components.GlassChip
 import herz.cronos.utility.ui.components.PrimaryButton
 import herz.cronos.utility.ui.components.ScreenHeader
 import herz.cronos.utility.ui.components.SecondaryButton
@@ -59,6 +60,7 @@ import herz.cronos.utility.vpn.WarpClient
 import herz.cronos.utility.vpn.WarpCredentialStore
 import herz.cronos.utility.vpn.WarpKeyPair
 import herz.cronos.utility.vpn.WarpVpnManager
+import herz.cronos.utility.vpn.WarpVpnMode
 import herz.cronos.utility.vpn.WarpVpnStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,12 +74,14 @@ fun VpnScreen(onBack: () -> Unit) {
     val state by WarpVpnManager.state.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
+    var selectedMode by remember { mutableStateOf(state.mode) }
+    var pendingMode by remember { mutableStateOf(WarpVpnMode.Warp) }
 
     val consentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            WarpVpnService.connect(context)
+            WarpVpnService.connect(context, pendingMode)
         } else {
             WarpVpnManager.setError("VPN permission was denied.")
         }
@@ -85,36 +89,44 @@ fun VpnScreen(onBack: () -> Unit) {
 
     fun connect() {
         if (busy) return
+        val mode = selectedMode
+        pendingMode = mode
         busy = true
         note = null
         scope.launch {
             try {
-                val profile = withContext(Dispatchers.IO) {
-                    WarpCredentialStore.load(context) ?: run {
-                        if (!NativeBridge.loaded) {
-                            throw IllegalStateException("Native WireGuard library did not load.")
+                if (mode == WarpVpnMode.Warp) {
+                    val profile = withContext(Dispatchers.IO) {
+                        WarpCredentialStore.load(context) ?: run {
+                            if (!NativeBridge.loaded) {
+                                throw IllegalStateException("Native WireGuard library did not load.")
+                            }
+                            WarpVpnManager.setPreparing("Registering device with Cloudflare WARP…", mode)
+                            val keysJson = JSONObject(NativeBridge.nativeVpnGenerateKey())
+                            val keys = WarpKeyPair(
+                                privateKey = keysJson.getString("privateKey"),
+                                publicKey = keysJson.getString("publicKey"),
+                            )
+                            val registered = WarpClient.register(keys)
+                            WarpCredentialStore.save(context, registered)
+                            registered
                         }
-                        WarpVpnManager.setPreparing("Registering device with Cloudflare WARP…")
-                        val keysJson = JSONObject(NativeBridge.nativeVpnGenerateKey())
-                        val keys = WarpKeyPair(
-                            privateKey = keysJson.getString("privateKey"),
-                            publicKey = keysJson.getString("publicKey"),
-                        )
-                        val registered = WarpClient.register(keys)
-                        WarpCredentialStore.save(context, registered)
-                        registered
                     }
+                    note = "Endpoint: ${profile.endpoint}"
+                } else {
+                    note = "DNS-only mode sets 1.1.1.1 / 1.0.0.1 — other traffic stays untouched."
                 }
+                WarpVpnManager.setMode(mode)
                 val consent = VpnService.prepare(context)
                 if (consent != null) {
-                    WarpVpnManager.setPreparing("Waiting for Android VPN permission…")
+                    WarpVpnManager.setPreparing("Waiting for Android VPN permission…", mode)
+                    pendingMode = mode
                     consentLauncher.launch(consent)
                 } else {
-                    WarpVpnService.connect(context)
+                    WarpVpnService.connect(context, mode)
                 }
-                note = "Endpoint: ${profile.endpoint}"
             } catch (error: Throwable) {
-                WarpVpnManager.setError(error.message ?: "Could not start WARP VPN.")
+                WarpVpnManager.setError(error.message ?: "Could not start VPN.")
             } finally {
                 busy = false
             }
@@ -150,6 +162,13 @@ fun VpnScreen(onBack: () -> Unit) {
         WarpVpnStatus.Disconnected -> TextSecondary
     }
     val transitioning = state.status == WarpVpnStatus.Preparing || state.status == WarpVpnStatus.Connecting
+    val displayMode = if (state.status == WarpVpnStatus.Disconnected || state.status == WarpVpnStatus.Error) {
+        selectedMode
+    } else {
+        state.mode
+    }
+    val modeLocked = busy || transitioning || state.status == WarpVpnStatus.Connected
+    val accent = if (displayMode == WarpVpnMode.DnsOnly) CronosCyan else Color(0xFFF6821F)
 
     Column(
         modifier = Modifier
@@ -161,9 +180,28 @@ fun VpnScreen(onBack: () -> Unit) {
     ) {
         ScreenHeader(
             title = "WARP VPN",
-            subtitle = "Cloudflare WireGuard tunnel",
+            subtitle = "Cloudflare WARP or 1.1.1.1 DNS-only",
             onBack = onBack,
         )
+
+        SectionLabel("Mode")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlassChip(
+                text = "WARP VPN",
+                selected = selectedMode == WarpVpnMode.Warp,
+                modifier = Modifier.weight(1f),
+                onClick = if (modeLocked) null else ({ selectedMode = WarpVpnMode.Warp }),
+            )
+            GlassChip(
+                text = "DNS only · 1.1.1.1",
+                selected = selectedMode == WarpVpnMode.DnsOnly,
+                modifier = Modifier.weight(1f),
+                onClick = if (modeLocked) null else ({ selectedMode = WarpVpnMode.DnsOnly }),
+            )
+        }
 
         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,14 +209,14 @@ fun VpnScreen(onBack: () -> Unit) {
                     modifier = Modifier
                         .size(54.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFFF6821F).copy(alpha = 0.16f)),
+                        .background(accent.copy(alpha = 0.16f)),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Shield,
                         contentDescription = null,
-                        tint = Color(0xFFF6821F),
+                        tint = accent,
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -192,7 +230,11 @@ fun VpnScreen(onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Cloudflare WARP · WireGuard",
+                        text = if (displayMode == WarpVpnMode.DnsOnly) {
+                            "DNS only · 1.1.1.1 like Cloudflare 1.1.1.1 app"
+                        } else {
+                            "Cloudflare WARP · WireGuard"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary,
                     )
@@ -200,15 +242,22 @@ fun VpnScreen(onBack: () -> Unit) {
                 StatusPill(text = statusLabel, color = statusColor)
             }
 
-            state.endpoint?.let { endpoint ->
+            if (displayMode == WarpVpnMode.DnsOnly) {
                 Spacer(Modifier.height(14.dp))
-                InfoRow("Endpoint", endpoint)
-            }
-            if (state.status == WarpVpnStatus.Connected) {
+                InfoRow("DNS servers", "1.1.1.1 · 1.0.0.1")
                 Spacer(Modifier.height(6.dp))
-                InfoRow("Received", formatBytes(state.rxBytes))
-                Spacer(Modifier.height(6.dp))
-                InfoRow("Sent", formatBytes(state.txBytes))
+                InfoRow("Other traffic", "Not tunneled")
+            } else {
+                state.endpoint?.let { endpoint ->
+                    Spacer(Modifier.height(14.dp))
+                    InfoRow("Endpoint", endpoint)
+                }
+                if (state.status == WarpVpnStatus.Connected) {
+                    Spacer(Modifier.height(6.dp))
+                    InfoRow("Received", formatBytes(state.rxBytes))
+                    Spacer(Modifier.height(6.dp))
+                    InfoRow("Sent", formatBytes(state.txBytes))
+                }
             }
             state.error?.let { error ->
                 Spacer(Modifier.height(12.dp))
@@ -232,7 +281,7 @@ fun VpnScreen(onBack: () -> Unit) {
                     text = when (state.status) {
                         WarpVpnStatus.Error -> "Retry connection"
                         WarpVpnStatus.Preparing, WarpVpnStatus.Connecting -> "Connecting…"
-                        else -> "Connect WARP"
+                        else -> if (selectedMode == WarpVpnMode.DnsOnly) "Set DNS to 1.1.1.1" else "Connect WARP"
                     },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !transitioning && !busy,
@@ -252,21 +301,35 @@ fun VpnScreen(onBack: () -> Unit) {
 
         SectionLabel("How it works")
         GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-            FeatureRow("Anonymous WARP registration — no account or login required.")
-            Spacer(Modifier.height(10.dp))
-            FeatureRow("All device traffic is routed through Cloudflare's WireGuard network.")
-            Spacer(Modifier.height(10.dp))
-            FeatureRow("DNS goes through 1.1.1.1 inside the tunnel.")
-            Spacer(Modifier.height(10.dp))
-            FeatureRow("Your WireGuard private key is encrypted with Android Keystore.")
+            if (displayMode == WarpVpnMode.DnsOnly) {
+                FeatureRow("Only changes your DNS to Cloudflare 1.1.1.1 / 1.0.0.1 — like the Cloudflare 1.1.1.1 app.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("Other app traffic is not routed through Cloudflare WARP.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("No registration, account, or WireGuard key needed for DNS-only mode.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("Android may show a VPN key icon because DNS is applied through a local VPN interface.")
+            } else {
+                FeatureRow("Anonymous WARP registration — no account or login required.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("All device traffic is routed through Cloudflare's WireGuard network.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("DNS goes through 1.1.1.1 inside the tunnel.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("Your WireGuard private key is encrypted with Android Keystore.")
+                Spacer(Modifier.height(10.dp))
+                FeatureRow("Need only 1.1.1.1 DNS? Switch to DNS only above.")
+            }
         }
 
-        SecondaryButton(
-            text = "Reset WARP registration",
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !transitioning && !busy && state.status != WarpVpnStatus.Connected,
-            onClick = ::resetRegistration,
-        )
+        if (displayMode == WarpVpnMode.Warp) {
+            SecondaryButton(
+                text = "Reset WARP registration",
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !transitioning && !busy && state.status != WarpVpnStatus.Connected,
+                onClick = ::resetRegistration,
+            )
+        }
         Spacer(Modifier.height(8.dp))
     }
 }

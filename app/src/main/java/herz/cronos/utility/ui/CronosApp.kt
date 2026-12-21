@@ -102,6 +102,7 @@ import herz.cronos.utility.ui.screens.BrowseRequests
 import herz.cronos.utility.ui.screens.DashboardScreen
 import herz.cronos.utility.ui.screens.FileBrowserScreen
 import herz.cronos.utility.ui.screens.FileManagerScreen
+import herz.cronos.utility.ui.screens.FpsHudScreen
 import herz.cronos.utility.ui.screens.InstalledAppsScreen
 import herz.cronos.utility.ui.screens.LanTransferScreen
 import herz.cronos.utility.ui.screens.OnboardingScreen
@@ -138,6 +139,7 @@ private object Routes {
     const val ThemePicker = "theme"
     const val Lan = "lan"
     const val Vpn = "vpn"
+    const val FpsHud = "fps_hud"
     const val Apps = "apps"
     const val Tasks = "tasks"
 
@@ -394,6 +396,7 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                         onOpenBackupApps = { nav.navigate(Routes.Apps) { launchSingleTop = true } },
                         onOpenLan = { nav.navigate(Routes.Lan) { launchSingleTop = true } },
                         onOpenVpn = { nav.navigate(Routes.Vpn) { launchSingleTop = true } },
+                        onOpenFpsHud = { nav.navigate(Routes.FpsHud) { launchSingleTop = true } },
                         onOpenArchive = { archiveSheetPath = it },
                     )
                 }
@@ -422,6 +425,7 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                         viewModel = viewModel,
                         onOpenTheme = { nav.navigate(Routes.ThemePicker) },
                         onOpenVpn = { nav.navigate(Routes.Vpn) { launchSingleTop = true } },
+                        onOpenFpsHud = { nav.navigate(Routes.FpsHud) { launchSingleTop = true } },
                     )
                 }
                 composable(Routes.browser(BrowserMode.Archive)) {
@@ -437,6 +441,7 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                 composable(Routes.ThemePicker) { ThemeScreen(viewModel = viewModel) { nav.popBackStack() } }
                 composable(Routes.Lan) { LanTransferScreen { nav.popBackStack() } }
                 composable(Routes.Vpn) { VpnScreen { nav.popBackStack() } }
+                composable(Routes.FpsHud) { FpsHudScreen { nav.popBackStack() } }
                 composable(Routes.Apps) { InstalledAppsScreen { nav.popBackStack() } }
             }
         }

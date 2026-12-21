@@ -16,8 +16,10 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import herz.cronos.utility.R
 import herz.cronos.utility.engine.NativeBridge
+import herz.cronos.utility.vpn.DnsOnlyRelay
 import herz.cronos.utility.vpn.WarpCredentialStore
 import herz.cronos.utility.vpn.WarpVpnManager
+import herz.cronos.utility.vpn.WarpVpnMode
 import herz.cronos.utility.vpn.WarpVpnStatus
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -44,20 +46,38 @@ class WarpVpnService : VpnService() {
     @Volatile
     private var endpoint: String? = null
 
+    @Volatile
+    private var activeMode: WarpVpnMode = WarpVpnMode.Warp
+
     private var monitorFuture: ScheduledFuture<*>? = null
+    private var dnsRelay: DnsOnlyRelay? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CONNECT -> {
+                val mode = intent.getStringExtra(EXTRA_MODE)?.let { raw ->
+                    runCatching { WarpVpnMode.valueOf(raw) }.getOrNull()
+                } ?: WarpVpnMode.Warp
                 if (!connecting.compareAndSet(false, true)) return START_NOT_STICKY
                 if (running) {
                     connecting.set(false)
                     return START_NOT_STICKY
                 }
                 notifiedConnected = null
-                WarpVpnManager.setConnecting("Preparing VPN interface…")
-                startForegroundCompat(buildNotification("Cronos WARP", "Connecting…"))
-                worker.execute { doConnect() }
+                activeMode = mode
+                WarpVpnManager.setPreparing(
+                    if (mode == WarpVpnMode.DnsOnly) "Preparing DNS-only VPN…" else "Preparing VPN interface…",
+                    mode,
+                )
+                startForegroundCompat(
+                    buildNotification(
+                        if (mode == WarpVpnMode.DnsOnly) "Cronos DNS 1.1.1.1" else "Cronos WARP",
+                        if (mode == WarpVpnMode.DnsOnly) "Setting DNS to 1.1.1.1…" else "Connecting…",
+                    ),
+                )
+                worker.execute {
+                    if (mode == WarpVpnMode.DnsOnly) doConnectDnsOnly(mode) else doConnect(mode)
+                }
             }
             ACTION_DISCONNECT -> {
                 worker.execute { doDisconnect() }
@@ -69,7 +89,7 @@ class WarpVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private fun doConnect() {
+    private fun doConnect(mode: WarpVpnMode) {
         val profile = WarpCredentialStore.load(applicationContext)
         if (profile == null) {
             fail("No WARP registration found. Open WARP VPN and connect again.")
@@ -119,12 +139,39 @@ class WarpVpnService : VpnService() {
             tunFdLocal = -1
             socketFdLocal = -1
             connecting.set(false)
-            WarpVpnManager.setConnecting("Negotiating WireGuard handshake…", profile.endpoint)
+            WarpVpnManager.setConnecting("Negotiating WireGuard handshake…", profile.endpoint, mode)
             startMonitor()
         } catch (error: Throwable) {
             if (tunFdLocal >= 0) runCatching { ParcelFileDescriptor.adoptFd(tunFdLocal).close() }
             if (socketFdLocal >= 0) runCatching { ParcelFileDescriptor.adoptFd(socketFdLocal).close() }
             fail(error.message ?: "Could not start WARP VPN.")
+        }
+    }
+
+    private fun doConnectDnsOnly(mode: WarpVpnMode) {
+        var pfd: ParcelFileDescriptor? = null
+        try {
+            val builder = Builder()
+                .setSession("Cronos DNS 1.1.1.1")
+                .setMtu(1500)
+                .addAddress("10.111.222.1", 32)
+                .addDnsServer("1.1.1.1")
+                .addDnsServer("1.0.0.1")
+                .addRoute("1.1.1.1", 32)
+                .addRoute("1.0.0.1", 32)
+            pfd = builder.establish() ?: throw IOException("Android refused the VPN interface.")
+            val relay = DnsOnlyRelay(this, pfd)
+            relay.start()
+            dnsRelay = relay
+            endpoint = null
+            running = true
+            connecting.set(false)
+            notifiedConnected = true
+            WarpVpnManager.setConnected(endpoint = null, rxBytes = 0L, txBytes = 0L, mode = mode)
+            updateNotification("Cronos DNS 1.1.1.1", "Connected · DNS set to 1.1.1.1 (DNS-only)")
+        } catch (error: Throwable) {
+            runCatching { pfd?.close() }
+            fail(error.message ?: "Could not start DNS-only mode.")
         }
     }
 
@@ -150,13 +197,13 @@ class WarpVpnService : VpnService() {
                 val rx = status.optLong("rxBytes", 0L)
                 val tx = status.optLong("txBytes", 0L)
                 if (connected) {
-                    WarpVpnManager.setConnected(endpoint, rx, tx)
+                    WarpVpnManager.setConnected(endpoint, rx, tx, WarpVpnMode.Warp)
                     if (notifiedConnected != true) {
                         notifiedConnected = true
                         updateNotification("Cronos WARP", "Connected · WireGuard tunnel active")
                     }
                 } else {
-                    WarpVpnManager.setConnecting("Negotiating WireGuard handshake…", endpoint)
+                    WarpVpnManager.setConnecting("Negotiating WireGuard handshake…", endpoint, WarpVpnMode.Warp)
                     if (notifiedConnected != false) {
                         notifiedConnected = false
                         updateNotification("Cronos WARP", "Connecting…")
@@ -190,7 +237,12 @@ class WarpVpnService : VpnService() {
         monitorFuture = null
         val wasRunning = running
         running = false
-        if (wasRunning) runCatching { NativeBridge.nativeVpnStop() }
+        if (activeMode == WarpVpnMode.DnsOnly) {
+            dnsRelay?.stop()
+            dnsRelay = null
+        } else if (wasRunning) {
+            runCatching { NativeBridge.nativeVpnStop() }
+        }
     }
 
     override fun onRevoke() {
@@ -199,11 +251,8 @@ class WarpVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        monitorFuture?.cancel(false)
+        stopTunnel()
         monitor.shutdownNow()
-        val wasRunning = running
-        running = false
-        if (wasRunning) runCatching { NativeBridge.nativeVpnStop() }
         worker.shutdownNow()
         if (WarpVpnManager.state.value.status != WarpVpnStatus.Error) {
             WarpVpnManager.setDisconnected()
@@ -285,9 +334,12 @@ class WarpVpnService : VpnService() {
         private const val NOTIFICATION_ID = 4201
         const val ACTION_CONNECT = "herz.cronos.utility.vpn.CONNECT"
         const val ACTION_DISCONNECT = "herz.cronos.utility.vpn.DISCONNECT"
+        const val EXTRA_MODE = "mode"
 
-        fun connect(context: Context) {
-            val intent = Intent(context, WarpVpnService::class.java).setAction(ACTION_CONNECT)
+        fun connect(context: Context, mode: WarpVpnMode = WarpVpnMode.Warp) {
+            val intent = Intent(context, WarpVpnService::class.java)
+                .setAction(ACTION_CONNECT)
+                .putExtra(EXTRA_MODE, mode.name)
             ContextCompat.startForegroundService(context, intent)
         }
 

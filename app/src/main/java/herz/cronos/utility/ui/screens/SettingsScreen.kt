@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
@@ -89,8 +90,10 @@ import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
 import herz.cronos.utility.ui.components.bounceClick
 import herz.cronos.utility.ui.components.staggeredEntrance
+import herz.cronos.utility.fps.FpsHudController
 import herz.cronos.utility.service.CacheCleanerAccessibilityService
 import herz.cronos.utility.vpn.WarpVpnManager
+import herz.cronos.utility.vpn.WarpVpnMode
 import herz.cronos.utility.vpn.WarpVpnStatus
 import androidx.compose.runtime.collectAsState
 
@@ -99,6 +102,7 @@ fun SettingsScreen(
     viewModel: CronosViewModel,
     onOpenTheme: () -> Unit,
     onOpenVpn: () -> Unit,
+    onOpenFpsHud: () -> Unit,
 ) {
     val settings = viewModel.settings
     val context = LocalContext.current
@@ -115,6 +119,7 @@ fun SettingsScreen(
     var foundUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     val scope = rememberCoroutineScope()
     val vpnState by WarpVpnManager.state.collectAsState()
+    val fpsHudState by FpsHudController.state.collectAsState()
 
     fun refreshAccess(force: Boolean = false) {
         scope.launch {
@@ -282,10 +287,12 @@ fun SettingsScreen(
                         Text("WARP VPN", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                         Text(
                             when (vpnState.status) {
-                                WarpVpnStatus.Connected -> "Connected through Cloudflare WARP."
+                                WarpVpnStatus.Connected ->
+                                    if (vpnState.mode == WarpVpnMode.DnsOnly) "DNS set to 1.1.1.1 (DNS-only)."
+                                    else "Connected through Cloudflare WARP."
                                 WarpVpnStatus.Connecting, WarpVpnStatus.Preparing -> "Connecting…"
                                 WarpVpnStatus.Error -> vpnState.error ?: "Connection failed."
-                                WarpVpnStatus.Disconnected -> "Cloudflare WireGuard tunnel · 1.1.1.1 DNS"
+                                WarpVpnStatus.Disconnected -> "Cloudflare WARP or 1.1.1.1 DNS-only"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
@@ -304,6 +311,40 @@ fun SettingsScreen(
                             WarpVpnStatus.Error -> Danger
                             WarpVpnStatus.Disconnected -> TextSecondary
                         },
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+
+        item { SectionLabel("Performance") }
+        item {
+            GlassCard(modifier = Modifier.staggeredEntrance(2), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bounceClick(pressedScale = 0.98f, onClick = onOpenFpsHud)
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingIconBadge(Icons.Rounded.Speed, CronosCyan)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("FPS HUD", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            when {
+                                fpsHudState.running && fpsHudState.random -> "Floating demo HUD active."
+                                fpsHudState.running -> "Floating FPS overlay active."
+                                else -> "FPS · GPU · CPU · battery & CPU temp overlay"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                    StatusPill(
+                        text = if (fpsHudState.running) "On" else "Off",
+                        color = if (fpsHudState.running) Success else TextSecondary,
                     )
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.CircularProgressIndicator
@@ -131,6 +132,7 @@ import herz.cronos.utility.util.formatBytes
 import herz.cronos.utility.util.isArchive
 import herz.cronos.utility.util.requestAllFilesAccess
 import herz.cronos.utility.vpn.WarpVpnManager
+import herz.cronos.utility.vpn.WarpVpnMode
 import herz.cronos.utility.vpn.WarpVpnStatus
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +173,7 @@ fun DashboardScreen(
     onOpenBackupApps: () -> Unit,
     onOpenLan: () -> Unit,
     onOpenVpn: () -> Unit,
+    onOpenFpsHud: () -> Unit,
     onOpenArchive: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -232,15 +235,23 @@ fun DashboardScreen(
         BentoSpec(
             "WARP VPN",
             when (vpnState.status) {
-                WarpVpnStatus.Connected -> "Connected"
+                WarpVpnStatus.Connected ->
+                    if (vpnState.mode == WarpVpnMode.DnsOnly) "DNS 1.1.1.1" else "Connected"
                 WarpVpnStatus.Connecting -> "Connecting…"
                 WarpVpnStatus.Preparing -> "Preparing…"
                 WarpVpnStatus.Error -> "Tap to retry"
-                WarpVpnStatus.Disconnected -> "Cloudflare WireGuard"
+                WarpVpnStatus.Disconnected -> "WARP · 1.1.1.1 DNS"
             },
             Icons.Rounded.Shield,
             Color(0xFFF6821F),
             onOpenVpn,
+        ),
+        BentoSpec(
+            "FPS HUD",
+            "FPS · GPU · CPU · temps",
+            Icons.Rounded.Speed,
+            Color(0xFF22D3EE),
+            onOpenFpsHud,
         ),
     )
 
