@@ -23,4 +23,28 @@ class FpsMetricsReaderTest {
         assertNull(FpsMetricsReader.parseGpuPercent(""))
         assertNull(FpsMetricsReader.parseGpuPercent("n/a"))
     }
+
+    @Test
+    fun parsesKgslBusyTotalCounters() {
+        val pair = FpsMetricsReader.parseGpuBusyPair("235215 1016848")
+        assertEquals(235215L, pair?.first)
+        assertEquals(1016848L, pair?.second)
+        assertNull(FpsMetricsReader.parseGpuBusyPair("0 0"))
+        assertNull(FpsMetricsReader.parseGpuBusyPair("garbage"))
+    }
+
+    @Test
+    fun defaultSettingsKeepAllCoreMetricsVisible() {
+        val settings = FpsHudSettings()
+        assertEquals(FpsHudLayout.Vertical, settings.layout)
+        assertEquals(1f, settings.scale, 0.001f)
+        assertEquals(1f, settings.opacity, 0.001f)
+        assertEquals(true, settings.accentFollowsTheme)
+        assertEquals(true, settings.showFps)
+        assertEquals(true, settings.showGpu)
+        assertEquals(true, settings.showCpu)
+        assertEquals(true, settings.showBatteryTemp)
+        assertEquals(true, settings.showCpuTemp)
+        assertEquals(true, settings.highFpsLayerSource)
+    }
 }

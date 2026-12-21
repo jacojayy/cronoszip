@@ -528,6 +528,10 @@ object PrivilegedFileAccess {
             result.stdout.trim()
         }
 
+    /** Blocking variant for background sampler threads that are not coroutine-based. */
+    fun runElevatedShellBlocking(script: String, timeoutMillis: Long = COMMAND_TIMEOUT_MILLIS): Result<String> =
+        runElevatedShell(script, timeoutMillis)
+
     private fun runScriptResult(script: String, args: List<String>, input: ByteArray? = null): Result<Unit> =
         runScript(script, args, input).map { result ->
             if (result.exitCode != 0) {

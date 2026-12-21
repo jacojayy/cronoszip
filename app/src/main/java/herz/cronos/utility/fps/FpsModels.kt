@@ -8,6 +8,31 @@ enum class FpsHudMode(val label: String, val description: String) {
     Measure("Measure FPS", "Samples real frame times; tap START on the HUD then STOP to calculate the average."),
 }
 
+enum class FpsHudLayout(val label: String) {
+    Vertical("Stacked"),
+    Horizontal("Side by side"),
+}
+
+data class FpsHudSettings(
+    val layout: FpsHudLayout = FpsHudLayout.Vertical,
+    val scale: Float = 1f,
+    val opacity: Float = 1f,
+    val panelOpacity: Float = 0.9f,
+    val showHeader: Boolean = true,
+    val showFps: Boolean = true,
+    val showSummary: Boolean = true,
+    val showGpu: Boolean = true,
+    val showCpu: Boolean = true,
+    val showBatteryTemp: Boolean = true,
+    val showCpuTemp: Boolean = true,
+    val showLabels: Boolean = true,
+    val showStartButton: Boolean = true,
+    val showStatus: Boolean = true,
+    val accentFollowsTheme: Boolean = true,
+    val accentArgb: Int = 0xFF35D6FF.toInt(),
+    val highFpsLayerSource: Boolean = true,
+)
+
 data class SensorReadings(
     val gpuPercent: Float? = null,
     val cpuPercent: Float? = null,
@@ -60,8 +85,8 @@ object FpsMath {
     }
 
     fun randomSnapshot(): FpsSnapshot {
-        val fps = (28..144).random().toFloat()
-        val avg = (fps * (0.90f + (0..8).random() / 100f)).coerceAtMost(144f)
+        val fps = (28..240).random().toFloat()
+        val avg = (fps * (0.90f + (0..8).random() / 100f)).coerceAtMost(240f)
         val maxFps = (fps * (1.02f + (0..12).random() / 100f)).coerceAtLeast(fps)
         val onePercentLow = (fps * (0.55f + (0..28).random() / 100f)).coerceAtMost(avg)
         val gpu = 8f + (0..86).random()
@@ -97,6 +122,7 @@ data class FpsHudState(
     val cpuTempC: Float? = null,
     val frames: Int = 0,
     val result: FpsResult? = null,
+    val frameSourceLabel: String? = null,
     val error: String? = null,
 )
 
@@ -104,8 +130,15 @@ object FpsHudController {
     private val _state = kotlinx.coroutines.flow.MutableStateFlow(FpsHudState())
     val state: kotlinx.coroutines.flow.StateFlow<FpsHudState> = _state
 
+    private val _settings = kotlinx.coroutines.flow.MutableStateFlow(FpsHudSettings())
+    val settings: kotlinx.coroutines.flow.StateFlow<FpsHudSettings> = _settings
+
     fun update(transform: (FpsHudState) -> FpsHudState) {
         _state.value = transform(_state.value)
+    }
+
+    fun setSettings(value: FpsHudSettings) {
+        _settings.value = value
     }
 
     fun setMode(mode: FpsHudMode) {
@@ -126,6 +159,7 @@ object FpsHudController {
                 cpuTempC = null,
                 frames = 0,
                 result = null,
+                frameSourceLabel = null,
             )
         }
     }
@@ -155,6 +189,7 @@ object FpsHudController {
                 cpuTempC = null,
                 frames = 0,
                 result = null,
+                frameSourceLabel = null,
             )
         }
     }

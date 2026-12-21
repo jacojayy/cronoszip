@@ -70,7 +70,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-private val customSwatches = listOf(
+internal val customSwatches = listOf(
     0xFF2F7CFF.toInt(),
     0xFF00C2FF.toInt(),
     0xFF7C4DFF.toInt(),
@@ -300,7 +300,7 @@ fun ThemeScreen(
 }
 
 @Composable
-private fun HsvColorWheelPicker(
+internal fun HsvColorWheelPicker(
     colorArgb: Int,
     onColorChanged: (Int) -> Unit,
 ) {
