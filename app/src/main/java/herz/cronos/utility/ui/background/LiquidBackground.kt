@@ -1,0 +1,65 @@
+package herz.cronos.utility.ui.background
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import herz.cronos.utility.ui.theme.CronosBlue
+import herz.cronos.utility.ui.theme.CronosCyan
+import herz.cronos.utility.ui.theme.IsLightTheme
+
+private val DarkBaseGradient = listOf(
+    Color(0xFF070A10),
+    Color(0xFF05070C),
+    Color(0xFF030508),
+)
+
+private val LightBaseGradient = listOf(
+    Color(0xFFF8FAFE),
+    Color(0xFFF2F6FC),
+    Color(0xFFECF2FA),
+)
+
+@Composable
+fun LiquidBackground(
+    modifier: Modifier = Modifier,
+    @Suppress("UNUSED_PARAMETER") animate: Boolean = true,
+) {
+    val light = IsLightTheme
+    val baseGradient = if (light) LightBaseGradient else DarkBaseGradient
+    val topGlow = CronosBlue.copy(alpha = if (light) 0.11f else 0.14f)
+    val sideGlow = CronosCyan.copy(alpha = if (light) 0.08f else 0.08f)
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = baseGradient,
+                startY = 0f,
+                endY = size.height,
+            ),
+        )
+
+        val span = size.minDimension
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(topGlow, topGlow.copy(alpha = 0.03f), Color.Transparent),
+                center = Offset(size.width * 0.22f, size.height * 0.08f),
+                radius = span * 0.85f,
+            ),
+            radius = span * 0.85f,
+            center = Offset(size.width * 0.22f, size.height * 0.08f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(sideGlow, Color.Transparent),
+                center = Offset(size.width * 0.88f, size.height * 0.28f),
+                radius = span * 0.65f,
+            ),
+            radius = span * 0.65f,
+            center = Offset(size.width * 0.88f, size.height * 0.28f),
+        )
+    }
+}

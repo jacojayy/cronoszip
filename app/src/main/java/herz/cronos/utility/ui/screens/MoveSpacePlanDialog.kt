@@ -1,0 +1,513 @@
+package herz.cronos.utility.ui.screens
+
+import android.content.Context
+import android.net.Uri
+import android.os.StatFs
+import android.provider.DocumentsContract
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import herz.cronos.utility.data.ConflictPolicy
+import herz.cronos.utility.data.PinnedStorage
+import herz.cronos.utility.data.SafStorage
+import herz.cronos.utility.data.SafTree
+import herz.cronos.utility.ui.components.CronosBottomSheet
+import herz.cronos.utility.ui.components.PrimaryButton
+import herz.cronos.utility.ui.components.SecondaryButton
+import herz.cronos.utility.ui.components.StatusPill
+import herz.cronos.utility.ui.theme.CronosCyan
+import herz.cronos.utility.ui.theme.Danger
+import herz.cronos.utility.ui.theme.GlassWhite
+import herz.cronos.utility.ui.theme.Success
+import herz.cronos.utility.ui.theme.TextPrimary
+import herz.cronos.utility.ui.theme.TextSecondary
+import herz.cronos.utility.ui.theme.Warning
+import herz.cronos.utility.util.formatBytes
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import android.os.Environment
+
+data class MoveSpacePlanRequest(
+    val paths: List<String>,
+    val dest: String,
+    val destLabel: String,
+    val policy: ConflictPolicy,
+)
+
+private data class MoveSpaceStats(
+    val totalBytes: Long,
+    val largestFileBytes: Long,
+    val fileCount: Int,
+    val freeBytes: Long?,
+    val reserveBytes: Long,
+) {
+    val peakWithReserve: Long get() = largestFileBytes + reserveBytes
+    val fitsWithReserve: Boolean get() = freeBytes?.let { peakWithReserve <= it } == true
+    val fitsTight: Boolean get() = freeBytes?.let { largestFileBytes <= it && !fitsWithReserve } == true
+    val cannotFit: Boolean get() = freeBytes?.let { largestFileBytes > it } == true
+    val capacityUnknown: Boolean get() = freeBytes == null
+}
+
+@Composable
+fun MoveSpacePlanDialog(
+    request: MoveSpacePlanRequest,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val context = LocalContext.current
+    var stats by remember(request) { mutableStateOf<MoveSpaceStats?>(null) }
+    var calculationError by remember(request) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(request) {
+        try {
+            stats = withContext(Dispatchers.IO) { calculateMoveSpaceStats(context, request) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            calculationError = failure.message ?: "Could not estimate the required space."
+        }
+    }
+
+    val current = stats
+    val glow = when {
+        calculationError != null -> Danger
+        current == null -> CronosCyan
+        current.cannotFit -> Danger
+        current.fitsTight || current.capacityUnknown -> Warning
+        else -> Success
+    }
+
+    CronosBottomSheet(onDismissRequest = onCancel, glow = glow) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Space Plan",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            when {
+                calculationError != null -> StatusPill("Can't estimate", Danger)
+                current == null -> StatusPill("Checking", CronosCyan)
+                current.cannotFit -> StatusPill("Not enough space", Danger)
+                current.capacityUnknown -> StatusPill("Space unknown", Warning)
+                current.fitsTight -> StatusPill("Tight", Warning)
+                else -> StatusPill("Fits", Success)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Move to ${request.destLabel}",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(14.dp))
+
+        if (calculationError != null) {
+            Text(
+                text = "Could not estimate the required space: ${calculationError}. Continuing may fail if the destination has insufficient space. Each source file is removed only after its copy succeeds.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Danger,
+            )
+            Spacer(Modifier.height(14.dp))
+            PrimaryButton(
+                text = "Move anyway",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onConfirm,
+            )
+            Spacer(Modifier.height(8.dp))
+            SecondaryButton(
+                text = "Close",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onCancel,
+            )
+            return@CronosBottomSheet
+        }
+
+        if (current == null) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = CronosCyan,
+                trackColor = Color.White.copy(alpha = 0.08f),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Calculating peak space needed…",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+            )
+            Spacer(Modifier.height(14.dp))
+            SecondaryButton(
+                text = "Cancel",
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onCancel,
+            )
+            return@CronosBottomSheet
+        }
+
+        // Segmented visual space bar matching Archive Space Plan
+        val totalBar = maxOf(current.freeBytes ?: 0L, current.peakWithReserve, 1L).toFloat()
+        val peakFrac = (current.largestFileBytes.toFloat() / totalBar).coerceIn(0f, 1f)
+        val reserveFrac = (current.reserveBytes.toFloat() / totalBar).coerceIn(0f, (1f - peakFrac).coerceAtLeast(0f))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = 0.09f)),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
+                if (peakFrac > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(peakFrac.coerceAtLeast(0.02f))
+                            .background(if (current.cannotFit) Danger else CronosCyan),
+                    )
+                }
+                if (reserveFrac > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(reserveFrac.coerceAtLeast(0.02f))
+                            .background(Warning),
+                    )
+                }
+                val rem = (1f - peakFrac - reserveFrac).coerceAtLeast(0f)
+                if (rem > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .weight(rem),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SpaceLegendDot(if (current.cannotFit) Danger else CronosCyan, "Peak ${formatBytes(current.largestFileBytes)}")
+            SpaceLegendDot(Warning, "Reserve ${formatBytes(current.reserveBytes)}")
+            SpaceLegendDot(GlassWhite.copy(alpha = 0.65f), "Free ${current.freeBytes?.let(::formatBytes) ?: "Unknown"}")
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SpaceStatTile(
+                label = "PEAK NEEDED",
+                value = formatBytes(current.largestFileBytes),
+                sub = "With reserve: ${formatBytes(current.peakWithReserve)}",
+                valueColor = if (current.cannotFit) Danger else TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            SpaceStatTile(
+                label = "FREE AFTER",
+                value = current.freeBytes?.let(::formatBytes) ?: "Unknown",
+                sub = "Moving: ${formatBytes(current.totalBytes)} · ${current.fileCount} ${if (current.fileCount == 1) "file" else "files"}",
+                valueColor = if (current.cannotFit) Danger else if (current.fitsTight) Warning else Success,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = when {
+                current.cannotFit ->
+                    "Largest single file (${formatBytes(current.largestFileBytes)}) exceeds available space (${current.freeBytes?.let(::formatBytes) ?: "Unknown"}). Free up space before moving."
+                current.capacityUnknown ->
+                    "This storage provider does not report free space. Moving may fail if the destination is full. Each source file is removed after its copy succeeds."
+                current.fitsTight ->
+                    "Fits, but temporarily dips into your safety reserve while moving the largest file."
+                else ->
+                    "Safe to move. Transfers file-by-file and frees space after each file."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (current.cannotFit) Danger else TextSecondary,
+        )
+
+        Spacer(Modifier.height(14.dp))
+        PrimaryButton(
+            text = when {
+                current.cannotFit -> "Not enough space"
+                current.fitsTight || current.capacityUnknown -> "Move anyway"
+                else -> "Start move"
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !current.cannotFit,
+            onClick = onConfirm,
+        )
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton(
+            text = "Cancel",
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onCancel,
+        )
+    }
+}
+
+@Composable
+private fun SpaceLegendDot(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SpaceStatTile(
+    label: String,
+    value: String,
+    sub: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(GlassWhite.copy(alpha = 0.05f))
+            .border(0.8.dp, GlassWhite.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = valueColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = sub,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private suspend fun calculateMoveSpaceStats(
+    context: Context,
+    request: MoveSpacePlanRequest,
+): MoveSpaceStats {
+    val coroutineContext = currentCoroutineContext()
+    var totalBytes = 0L
+    var largestFile = 0L
+    var fileCount = 0
+
+    for (src in request.paths) {
+        coroutineContext.ensureActive()
+        if (SafStorage.isSaf(src)) {
+            val (t, m, c) = scanSafStats(context, Uri.parse(src), depth = 0)
+            totalBytes += t
+            if (m > largestFile) largestFile = m
+            fileCount += c
+        } else {
+            val f = File(src)
+            if (Files.isSymbolicLink(f.toPath())) {
+                throw IllegalStateException("Symbolic links are not supported for file transfers.")
+            }
+            if (f.isFile && !Files.isSymbolicLink(f.toPath())) {
+                val len = f.length().coerceAtLeast(0L)
+                totalBytes += len
+                if (len > largestFile) largestFile = len
+                fileCount++
+            } else if (f.isDirectory) {
+                val directories = ArrayDeque<File>()
+                directories.addLast(f)
+                while (directories.isNotEmpty()) {
+                    coroutineContext.ensureActive()
+                    val directory = directories.removeFirst()
+                    val children = directory.listFiles()
+                        ?: throw IllegalStateException("Could not read folder ${directory.name} to estimate space.")
+                    for (child in children) {
+                        coroutineContext.ensureActive()
+                        if (Files.isSymbolicLink(child.toPath())) {
+                            throw IllegalStateException("Symbolic links are not supported for file transfers.")
+                        }
+                        when {
+                            child.isDirectory -> directories.addLast(child)
+                            child.isFile -> {
+                                val len = child.length().coerceAtLeast(0L)
+                                totalBytes += len
+                                if (len > largestFile) largestFile = len
+                                fileCount++
+                            }
+                            else -> throw IllegalStateException("Could not read ${child.name} to estimate space.")
+                        }
+                    }
+                }
+            } else {
+                throw IllegalStateException("The selected item no longer exists.")
+            }
+        }
+    }
+
+    val freeBytes = resolveDestinationFreeBytes(context, request.dest)
+    val reserveBytes = 1L * 1024L * 1024L * 1024L
+
+    return MoveSpaceStats(
+        totalBytes = totalBytes,
+        largestFileBytes = largestFile,
+        fileCount = fileCount,
+        freeBytes = freeBytes,
+        reserveBytes = reserveBytes,
+    )
+}
+
+private suspend fun scanSafStats(context: Context, docUri: Uri, depth: Int): Triple<Long, Long, Int> {
+    currentCoroutineContext().ensureActive()
+    if (depth > 32) throw IllegalStateException("Folder nesting is too deep to estimate space safely.")
+    val cursor = context.contentResolver.query(
+            docUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+            ),
+            null,
+            null,
+            null,
+        ) ?: throw IllegalStateException("The storage provider could not report item sizes.")
+
+    val (isDir, size) = cursor.use { c ->
+        if (!c.moveToFirst()) throw IllegalStateException("The selected item no longer exists.")
+        val dir = c.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
+        if (!dir && c.isNull(1)) {
+            throw IllegalStateException("The storage provider does not report the size of this file.")
+        }
+        val bytes = if (c.isNull(1)) 0L else c.getLong(1).coerceAtLeast(0L)
+        dir to bytes
+    }
+    if (!isDir) return Triple(size, size, 1)
+
+    val treeUri = SafTree.treeUriOf(docUri) ?: return Triple(0L, 0L, 0)
+    val docId = runCatching { DocumentsContract.getDocumentId(docUri) }.getOrNull()
+        ?: runCatching { DocumentsContract.getTreeDocumentId(docUri) }.getOrNull()
+        ?: return Triple(0L, 0L, 0)
+
+    val children = SafTree.list(context, treeUri, docId).getOrThrow()
+    var total = 0L
+    var maxFile = 0L
+    var count = 0
+    for (child in children) {
+        currentCoroutineContext().ensureActive()
+        if (child.directory) {
+            val (t, m, c) = scanSafStats(context, Uri.parse(child.path), depth + 1)
+            total += t
+            if (m > maxFile) maxFile = m
+            count += c
+        } else {
+            val len = child.size.coerceAtLeast(0L)
+            total += len
+            if (len > maxFile) maxFile = len
+            count++
+        }
+    }
+    return Triple(total, maxFile, count)
+}
+
+private fun resolveDestinationFreeBytes(context: Context, dest: String): Long? {
+    if (!SafStorage.isSaf(dest)) {
+        return runCatching { StatFs(dest).availableBytes }.getOrNull()
+    }
+    val uri = Uri.parse(dest)
+    val resolvedPath = PinnedStorage.resolveDocumentPath(uri)
+        ?: SafTree.treeUriOf(uri)?.let { treeUri -> PinnedStorage.resolveTreePath(treeUri) }
+    if (resolvedPath != null) {
+        return runCatching { StatFs(resolvedPath).availableBytes }.getOrNull()
+    }
+    // Try querying the SAF provider's reported available bytes first
+    val authority = uri.authority
+    if (!authority.isNullOrBlank()) {
+        val providerAvailable = runCatching {
+            val rootsUri = DocumentsContract.buildRootsUri(authority)
+            context.contentResolver.query(
+                rootsUri,
+                arrayOf(DocumentsContract.Root.COLUMN_AVAILABLE_BYTES),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(DocumentsContract.Root.COLUMN_AVAILABLE_BYTES)
+                    if (idx >= 0 && !cursor.isNull(idx)) cursor.getLong(idx).takeIf { it >= 0L } else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+        if (providerAvailable != null) return providerAvailable
+    }
+    // App-hosted SAF folders (e.g. Winlator, Bannerlator, Termux) live on internal storage
+    return runCatching { StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes }.getOrNull()
+}

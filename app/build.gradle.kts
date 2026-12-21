@@ -32,16 +32,16 @@ val resolvedVersionCode = System.getenv("CRONOSZIP_VERSION_CODE")?.toIntOrNull()
 }
 
 android {
-    namespace = "com.cronosmanager.app"
+    namespace = "herz.cronos.utility"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.cronosmanager.app"
+        applicationId = "herz.cronos.utility"
         minSdk = 26
         targetSdk = 35
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
-        val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "gamingwithrevals-arch/Cronos-Manager-").trim()
+        val githubRepo = (System.getenv("GITHUB_REPOSITORY") ?: "jacojayy/CronosZip").trim()
         buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
         resourceConfigurations += listOf("en")
     }

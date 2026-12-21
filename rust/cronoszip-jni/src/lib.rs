@@ -775,7 +775,7 @@ fn compress_inner(cfg: compress::CompressConfig, emitter: Arc<Emitter>) -> Resul
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeCheck<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeCheck<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,
@@ -788,7 +788,7 @@ pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeChec
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeList<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeList<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,
@@ -801,7 +801,7 @@ pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeList
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeTest<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeTest<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,
@@ -845,7 +845,7 @@ pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeTest
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeExtract<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeExtract<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,
@@ -889,7 +889,7 @@ pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeExtr
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeRestore<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeRestore<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,
@@ -902,7 +902,7 @@ pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeRest
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeCompress<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeCompress<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,
@@ -938,7 +938,7 @@ pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeComp
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeCancel<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeCancel<'local>(
     _env: JNIEnv<'local>,
     _this: JObject<'local>,
 ) {
@@ -969,7 +969,7 @@ fn do_salvage(cfg: SalvageConfig) -> Result<Value> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_cronosmanager_app_engine_NativeBridge_nativeSalvage<'local>(
+pub extern "system" fn Java_herz_cronos_utility_engine_NativeBridge_nativeSalvage<'local>(
     mut env: JNIEnv<'local>,
     _this: JObject<'local>,
     config: JString<'local>,

@@ -1,0 +1,223 @@
+package herz.cronos.utility
+
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import herz.cronos.utility.ui.components.ArchivePasswordDialog
+import herz.cronos.utility.ui.components.CronosBottomSheet
+import herz.cronos.utility.ui.components.GlassModalCard
+import herz.cronos.utility.ui.screens.ArchiveViewerScreen
+import herz.cronos.utility.ui.theme.CronosCyan
+import herz.cronos.utility.ui.theme.CronosTheme
+import herz.cronos.utility.ui.theme.TextPrimary
+import herz.cronos.utility.ui.theme.TextSecondary
+import herz.cronos.utility.util.UriResolver
+import herz.cronos.utility.viewmodel.CronosViewModel
+import herz.cronos.utility.data.UiEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import herz.cronos.utility.ui.screens.BrowseRequest
+import herz.cronos.utility.ui.screens.BrowseRequests
+import androidx.compose.runtime.collectAsState
+import herz.cronos.utility.ui.KeepScreenOn
+import java.io.File
+
+/** Bridges external "Open With" archive intents cleanly into CronosApp when user taps Fullscreen. */
+object ExternalArchiveBridge {
+    private val _pendingArchive = MutableStateFlow<String?>(null)
+    val pendingArchive = _pendingArchive.asStateFlow()
+
+    fun push(path: String) {
+        _pendingArchive.value = path
+    }
+
+    fun consume() {
+        _pendingArchive.value = null
+    }
+}
+
+/**
+ * Handles ACTION_VIEW / ACTION_SEND for archives opened from external apps.
+ * Opens directly as a floating popup over the caller app instead of launching full Cronos,
+ * with a Fullscreen button to jump into the full app whenever needed.
+ */
+class QuickExtractActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+
+        val uri = extractUri(intent)
+        if (uri == null) {
+            finish()
+            return
+        }
+
+        setContent {
+            CronosTheme {
+                val vm: CronosViewModel = viewModel()
+                val extraction by vm.extraction.collectAsState()
+                KeepScreenOn(active = extraction.running)
+                var resolvedPath by remember { mutableStateOf<String?>(null) }
+                var resolveFailed by remember { mutableStateOf(false) }
+                var passwordDialog by remember { mutableStateOf(false) }
+                var wrongPassword by remember { mutableStateOf(false) }
+
+                LaunchedEffect(uri) {
+                    try {
+                        val resolved = withContext(Dispatchers.IO) {
+                            UriResolver.resolveToLocalFile(this@QuickExtractActivity, uri)
+                        }
+                        if (resolved != null) {
+                            resolvedPath = resolved.absolutePath
+                        } else {
+                            resolveFailed = true
+                            finish()
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        resolveFailed = true
+                        finish()
+                    }
+                }
+
+                LaunchedEffect(vm) {
+                    vm.effects.collect { effect ->
+                        if (effect is UiEffect.PasswordNeeded) {
+                            wrongPassword = effect.wrong
+                            passwordDialog = true
+                        }
+                    }
+                }
+
+                fun openInFullApp(path: String) {
+                    ExternalArchiveBridge.push(path)
+                    startActivity(
+                        Intent(this@QuickExtractActivity, MainActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        },
+                    )
+                    finish()
+                }
+
+                val activePath = resolvedPath
+                if (activePath == null && !resolveFailed) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.45f))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GlassModalCard(modifier = Modifier.widthIn(max = 330.dp), glow = CronosCyan) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(34.dp),
+                                    color = CronosCyan,
+                                    strokeWidth = 3.dp,
+                                )
+                                Spacer(Modifier.width(16.dp))
+                                Column {
+                                    Text("Opening archive", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                                    Text("Preparing popup…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                }
+                            }
+                        }
+                    }
+                } else if (activePath != null) {
+                    CronosBottomSheet(
+                        onDismissRequest = { finish() },
+                        glow = CronosCyan,
+                    ) {
+                        ArchiveViewerScreen(
+                            viewModel = vm,
+                            path = activePath,
+                            onBack = { finish() },
+                            onChooseFolder = { openInFullApp(activePath) },
+                            onDone = {
+                                val outDir = vm.extraction.value.output.takeIf { it.isNotBlank() }
+                                    ?: File(activePath).parent
+                                ExternalArchiveBridge.consume()
+                                if (!outDir.isNullOrBlank()) {
+                                    BrowseRequests.pending = BrowseRequest(folder = outDir)
+                                    startActivity(
+                                        Intent(this@QuickExtractActivity, MainActivity::class.java).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                        },
+                                    )
+                                }
+                                finish()
+                            },
+                            asPopup = true,
+                            onFullscreen = { openInFullApp(activePath) },
+                        )
+                    }
+                }
+
+                if (passwordDialog) {
+                    ArchivePasswordDialog(
+                        archiveName = activePath?.substringAfterLast('/').orEmpty().ifBlank { "Archive" },
+                        wrong = wrongPassword,
+                        busy = false,
+                        onUnlock = { attempt ->
+                            passwordDialog = false
+                            vm.retryPassword(attempt)
+                        },
+                        onCancel = {
+                            passwordDialog = false
+                            vm.cancelPassword()
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun extractUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        intent.data?.let { return it }
+        if (intent.action == Intent.ACTION_SEND) {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+        }
+        return null
+    }
+}
