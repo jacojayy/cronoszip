@@ -58,7 +58,7 @@ class FpsLayerSampler {
     }
 
     companion object {
-        private const val SCRIPT = """
+        private val SCRIPT = """
 pkg=$(dumpsys activity activities 2>/dev/null | grep -m1 'mResumedActivity' | sed -n 's/.* \([a-zA-Z0-9_.]*\)\/[^ ]*.*/\1/p')
 [ -z "${'$'}pkg" ] && pkg=$(dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' | sed -n 's/.* \([a-zA-Z0-9_.]*\)\/[^ ]*.*/\1/p')
 layers=$(dumpsys SurfaceFlinger --list 2>/dev/null)
