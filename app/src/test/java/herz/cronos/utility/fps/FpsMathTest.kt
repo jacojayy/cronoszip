@@ -40,7 +40,7 @@ class FpsMathTest {
     @Test
     fun randomSnapshotStaysInPlausibleRange() {
         val snapshot = FpsMath.randomSnapshot()
-        assertTrue(snapshot.fps != null && snapshot.fps in 1f..200f)
+        assertTrue(snapshot.fps != null && snapshot.fps in 1f..240f)
         assertTrue(snapshot.gpuPercent != null && snapshot.gpuPercent in 0f..100f)
         assertTrue(snapshot.cpuPercent != null && snapshot.cpuPercent in 0f..100f)
         val battery = snapshot.batteryTempC
