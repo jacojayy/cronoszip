@@ -391,7 +391,7 @@ class GamePanelService : Service() {
         val centerY = startY + startH / 2f
         val targetY = (centerY - targetH / 2f).coerceIn(
             dp(40f).toFloat(),
-            (dm.heightPixels - targetH - dp(72f)).coerceAtLeast(dp(40f)).toFloat(),
+            (dm.heightPixels - targetH - dp(72f)).coerceAtLeast(dp(40f).toFloat()),
         )
         dockedLeft = left
         ui.dockedLeft = left
