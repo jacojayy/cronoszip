@@ -3,6 +3,7 @@ package herz.cronos.utility.ui.screens
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,6 +77,7 @@ import herz.cronos.utility.data.InstalledApps
 import herz.cronos.utility.data.ShizukuHelper
 import herz.cronos.utility.fps.SensorReadings
 import herz.cronos.utility.game.FeatureOutcomeKind
+import herz.cronos.utility.game.GamePanelService
 import herz.cronos.utility.game.GameStore
 import herz.cronos.utility.game.GameSummary
 import herz.cronos.utility.game.GameTurboController
@@ -216,6 +218,21 @@ fun GamesScreen(onOpenFpsHud: () -> Unit = {}) {
         }.onFailure {
             localNotice = "Could not open notification access settings."
         }
+    }
+
+    fun openGamePanel() {
+        localNotice = null
+        if (!Settings.canDrawOverlays(context)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            )
+            runCatching { context.startActivity(intent) }.onFailure {
+                localNotice = "Could not open overlay permission settings."
+            }
+            return
+        }
+        GamePanelService.start(context, openPanel = true)
     }
 
     LaunchedEffect(Unit) {
@@ -526,6 +543,13 @@ fun GamesScreen(onOpenFpsHud: () -> Unit = {}) {
                             )
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    SecondaryButton(
+                        text = "Floating game panel",
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.SportsEsports,
+                        onClick = { openGamePanel() },
+                    )
                 } else {
                     Spacer(Modifier.height(12.dp))
                     if (selectedPackage != null || selectedFeatures.isNotEmpty()) {
@@ -547,6 +571,13 @@ fun GamesScreen(onOpenFpsHud: () -> Unit = {}) {
                             onClick = onOpenFpsHud,
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    SecondaryButton(
+                        text = "Floating game panel",
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.SportsEsports,
+                        onClick = { openGamePanel() },
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = "Starting a session applies the selected tweaks, pauses background side effects, and restores everything on Stop, app exit or thermal limit.",

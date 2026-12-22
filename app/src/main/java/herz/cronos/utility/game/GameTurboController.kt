@@ -3,6 +3,7 @@ package herz.cronos.utility.game
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import herz.cronos.utility.data.AppPrefs
 import herz.cronos.utility.data.PrivilegedFileAccess
 import herz.cronos.utility.download.CronosDownloadManager
@@ -273,6 +274,9 @@ object GameTurboController {
                 )
             }
             ensureWatchdog()
+            if (runCatching { Settings.canDrawOverlays(ctx) }.getOrDefault(false)) {
+                GamePanelService.start(ctx, openPanel = false)
+            }
         }
     }
 

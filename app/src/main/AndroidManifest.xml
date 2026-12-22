@@ -314,6 +314,15 @@
         </service>
 
         <service
+            android:name=".game.GamePanelService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating in-game Cronos gaming control panel" />
+        </service>
+
+        <service
             android:name=".service.CacheCleanerAccessibilityService"
             android:exported="false"
             android:label="@string/cache_cleaner_accessibility_label"
