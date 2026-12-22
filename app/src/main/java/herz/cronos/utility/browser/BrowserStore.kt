@@ -20,13 +20,35 @@ data class BrowserBookmark(
     val favicon: String? = null,
 )
 
-/** Persistent browser history and bookmarks (bounded history, newest first). */
+@Serializable
+data class BrowserSettings(
+    val searchEngine: BrowserSearchEngine = BrowserSearchEngine.DuckDuckGo,
+    /** Blank keeps the built-in Cronos start page; otherwise a custom home URL. */
+    val homeUrl: String = "",
+    val desktopMode: Boolean = false,
+    val textZoom: Int = 100,
+    val autoGrabFiles: Boolean = true,
+)
+
+/** Persistent browser history, bookmarks and browser preferences. */
 class BrowserStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("cronoszip.browser", Context.MODE_PRIVATE)
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    fun loadSettings(): BrowserSettings = runCatching {
+        prefs.getString(KEY_SETTINGS, null)?.let { json.decodeFromString<BrowserSettings>(it) }
+    }.getOrNull() ?: BrowserSettings()
+
+    fun saveSettings(settings: BrowserSettings) {
+        runCatching { prefs.edit().putString(KEY_SETTINGS, json.encodeToString(settings)).apply() }
+    }
+
+    fun clearBookmarks() {
+        prefs.edit().remove(KEY_BOOKMARKS).apply()
     }
 
     fun loadHistory(): List<BrowserHistoryEntry> = decodeList(prefs.getString(KEY_HISTORY, null))
@@ -87,6 +109,7 @@ class BrowserStore(context: Context) {
     private companion object {
         const val KEY_HISTORY = "history"
         const val KEY_BOOKMARKS = "bookmarks"
+        const val KEY_SETTINGS = "settings"
         const val MAX_HISTORY = 150
     }
 }

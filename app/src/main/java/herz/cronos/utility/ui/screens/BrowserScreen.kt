@@ -25,6 +25,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,23 +42,31 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.Icon
@@ -94,7 +103,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import herz.cronos.utility.browser.BrowserLogic
+import herz.cronos.utility.browser.BrowserSearchEngine
+import herz.cronos.utility.browser.BrowserSettings
 import herz.cronos.utility.browser.BrowserStore
+import herz.cronos.utility.browser.DetectedFile
+import herz.cronos.utility.browser.GrabKind
 import herz.cronos.utility.data.AppPrefs
 import herz.cronos.utility.data.ThemeMode
 import herz.cronos.utility.download.CronosDownloadManager
@@ -102,9 +115,11 @@ import herz.cronos.utility.download.DownloadLogic
 import herz.cronos.utility.download.saveBytesToDownloads
 import herz.cronos.utility.ui.components.BackCircle
 import herz.cronos.utility.ui.components.CronosBottomSheet
+import herz.cronos.utility.ui.components.GlassChip
 import herz.cronos.utility.ui.components.PrimaryButton
 import herz.cronos.utility.ui.components.SecondaryButton
 import herz.cronos.utility.ui.components.bounceClick
+import herz.cronos.utility.ui.theme.CronosBlue
 import herz.cronos.utility.ui.theme.CronosCyan
 import herz.cronos.utility.ui.theme.GlassWhite
 import herz.cronos.utility.ui.theme.IsLightTheme
@@ -142,6 +157,12 @@ fun BrowserScreen(
     var bookmarks by remember { mutableStateOf(store.loadBookmarks()) }
     var showHistory by remember { mutableStateOf(false) }
     var showBookmarks by remember { mutableStateOf(false) }
+    var showGrabber by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var browserSettings by remember { mutableStateOf(store.loadSettings()) }
+    var grabbedFiles by remember { mutableStateOf<List<DetectedFile>>(emptyList()) }
+    var scanningFiles by remember { mutableStateOf(false) }
+    val defaultUserAgent = remember { arrayOf("") }
     val fileChooserCallback = remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val downloads by CronosDownloadManager.state.collectAsState()
 
@@ -158,6 +179,16 @@ fun BrowserScreen(
 
     val blobBridge = remember(context) {
         BrowserBlobBridge(context.applicationContext) { message -> showNotice(message) }
+    }
+
+    val grabberBridge = remember {
+        BrowserGrabberBridge { pageUrl, files ->
+            val current = webView?.url ?: currentUrl
+            if (pageUrl == null || current.isBlank() || BrowserLogic.sameDocument(pageUrl, current)) {
+                grabbedFiles = files
+            }
+            scanningFiles = false
+        }
     }
 
     val fileChooserLauncher = rememberLauncherForActivityResult(
@@ -181,22 +212,33 @@ fun BrowserScreen(
         callback.onReceiveValue(if (selected.isEmpty()) null else selected.toTypedArray())
     }
 
-    val loadStartPage: () -> Unit = {
+    val loadStartPage: (BrowserSearchEngine) -> Unit = { engine ->
         errorMessage = null
         address = ""
         currentUrl = BrowserLogic.START_PAGE_URL
         pageTitle = "Cronos Browser"
+        grabbedFiles = emptyList()
+        scanningFiles = false
         webView?.loadDataWithBaseURL(
             BrowserLogic.START_PAGE_URL,
-            BrowserLogic.START_PAGE_HTML,
+            BrowserLogic.startPageHtml(engine),
             "text/html",
             "UTF-8",
             null,
         )
     }
 
+    val updateSettings: (BrowserSettings) -> Unit = { next ->
+        val previous = browserSettings
+        browserSettings = next
+        store.saveSettings(next)
+        if (BrowserLogic.isStartPage(currentUrl) && next.searchEngine != previous.searchEngine) {
+            loadStartPage(next.searchEngine)
+        }
+    }
+
     val openUrl: (String) -> Unit = { raw ->
-        val normalized = if (BrowserLogic.isHttpUrl(raw)) raw else BrowserLogic.normalizeInput(raw)
+        val normalized = if (BrowserLogic.isHttpUrl(raw)) raw else BrowserLogic.normalizeInput(raw, browserSettings.searchEngine)
         if (normalized != null && BrowserLogic.isHttpUrl(normalized)) {
             errorMessage = null
             address = BrowserLogic.displayAddress(normalized)
@@ -206,10 +248,19 @@ fun BrowserScreen(
         }
     }
 
+    val openHome: () -> Unit = {
+        val home = browserSettings.homeUrl.trim()
+        if (home.isEmpty()) {
+            loadStartPage(browserSettings.searchEngine)
+        } else {
+            openUrl(home)
+        }
+    }
+
     val submitAddress: () -> Unit = {
         val input = address.trim()
         if (input.isNotEmpty()) {
-            val normalized = BrowserLogic.normalizeInput(input)
+            val normalized = BrowserLogic.normalizeInput(input, browserSettings.searchEngine)
             if (normalized == null) {
                 showNotice("That link type can't be opened here.")
                 address = BrowserLogic.displayAddress(currentUrl)
@@ -224,6 +275,61 @@ fun BrowserScreen(
             }
         }
         focusManager.clearFocus()
+    }
+
+    val requestGrabberScan: () -> Unit = {
+        val target = webView
+        val url = target?.url ?: currentUrl
+        if (target == null || !BrowserLogic.isHttpUrl(url) || BrowserLogic.isStartPage(url)) {
+            grabbedFiles = emptyList()
+            scanningFiles = false
+        } else {
+            scanningFiles = true
+            target.evaluateJavascript(BrowserLogic.grabberScript(), null)
+        }
+    }
+
+    val downloadDetectedFile: (DetectedFile) -> Unit = { file ->
+        val referer = webView?.url
+        val userAgent = webView?.settings?.userAgentString
+        CronosDownloadManager.enqueue(
+            context = context,
+            url = file.url,
+            fileNameHint = file.fileName,
+            userAgent = userAgent,
+            referer = referer,
+        ).onSuccess {
+            showNotice("Added ${DownloadLogic.sanitizeFileName(file.fileName)} to downloads")
+        }.onFailure {
+            showNotice(it.message ?: "Could not start download")
+        }
+    }
+
+    val downloadAllDetected: () -> Unit = {
+        val files = grabbedFiles
+        if (files.isEmpty()) {
+            showNotice("No files to download")
+        } else {
+            var added = 0
+            var lastError: String? = null
+            val referer = webView?.url
+            val userAgent = webView?.settings?.userAgentString
+            files.forEach { file ->
+                CronosDownloadManager.enqueue(
+                    context = context,
+                    url = file.url,
+                    fileNameHint = file.fileName,
+                    userAgent = userAgent,
+                    referer = referer,
+                ).onSuccess { added += 1 }.onFailure { lastError = it.message }
+            }
+            if (added > 0) {
+                val word = if (added == 1) "file" else "files"
+                showNotice("Added $added $word to downloads")
+            } else {
+                showNotice(lastError ?: "Could not add files to downloads")
+            }
+        }
     }
 
     val interceptNavigation: (String) -> Boolean = { url ->
@@ -274,8 +380,20 @@ fun BrowserScreen(
             }
         }
 
-    BackHandler(enabled = !showHistory && !showBookmarks) {
+    BackHandler(enabled = !showHistory && !showBookmarks && !showGrabber && !showSettings) {
         if (webView?.canGoBack() == true) webView?.goBack() else onBack()
+    }
+
+    LaunchedEffect(webView, browserSettings.desktopMode, browserSettings.textZoom) {
+        val view = webView ?: return@LaunchedEffect
+        view.settings.apply {
+            if (browserSettings.desktopMode) {
+                userAgentString = BrowserLogic.DESKTOP_USER_AGENT
+            } else if (defaultUserAgent[0].isNotBlank()) {
+                userAgentString = defaultUserAgent[0]
+            }
+            textZoom = browserSettings.textZoom.coerceIn(50, 200)
+        }
     }
 
     DisposableEffect(Unit) {
@@ -462,12 +580,16 @@ fun BrowserScreen(
                                 safeBrowsingEnabled = true
                                 cacheMode = WebSettings.LOAD_DEFAULT
                                 mediaPlaybackRequiresUserGesture = false
+                                if (defaultUserAgent[0].isEmpty()) defaultUserAgent[0] = userAgentString
+                                if (browserSettings.desktopMode) userAgentString = BrowserLogic.DESKTOP_USER_AGENT
+                                textZoom = browserSettings.textZoom.coerceIn(50, 200)
                             }
                             CookieManager.getInstance().apply {
                                 setAcceptCookie(true)
                                 setAcceptThirdPartyCookies(this@web, true)
                             }
                             addJavascriptInterface(blobBridge, "CronosBlob")
+                            addJavascriptInterface(grabberBridge, "CronosGrabber")
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
                                     view: WebView?,
@@ -490,6 +612,8 @@ fun BrowserScreen(
                                     loading = true
                                     progress = 0
                                     errorMessage = null
+                                    grabbedFiles = emptyList()
+                                    scanningFiles = false
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
                                 }
@@ -518,6 +642,9 @@ fun BrowserScreen(
                                         !BrowserLogic.isStartPage(finalUrl)
                                     ) {
                                         history = store.addHistory(finalUrl, pageTitle)
+                                        if (browserSettings.autoGrabFiles) {
+                                            requestGrabberScan()
+                                        }
                                     }
                                 }
 
@@ -591,7 +718,7 @@ fun BrowserScreen(
                             }
                             loadDataWithBaseURL(
                                 BrowserLogic.START_PAGE_URL,
-                                BrowserLogic.START_PAGE_HTML,
+                                BrowserLogic.startPageHtml(browserSettings.searchEngine),
                                 "text/html",
                                 "UTF-8",
                                 null,
@@ -643,10 +770,12 @@ fun BrowserScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            SecondaryButton("Start page", Modifier.weight(1f)) { loadStartPage() }
+                            SecondaryButton("Start page", Modifier.weight(1f)) {
+                                loadStartPage(browserSettings.searchEngine)
+                            }
                             PrimaryButton("Try again", Modifier.weight(1f)) {
                                 if (BrowserLogic.isStartPage(currentUrl)) {
-                                    loadStartPage()
+                                    loadStartPage(browserSettings.searchEngine)
                                 } else {
                                     errorMessage = null
                                     webView?.loadUrl(currentUrl)
@@ -661,8 +790,9 @@ fun BrowserScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BrowserToolButton(
@@ -686,8 +816,18 @@ fun BrowserScreen(
                 )
                 BrowserToolButton(
                     icon = Icons.Rounded.Home,
-                    description = "Start page",
-                    onClick = { loadStartPage() },
+                    description = "Home",
+                    onClick = openHome,
+                )
+                BrowserToolButton(
+                    icon = Icons.Rounded.FileDownload,
+                    description = "Grab files on this page",
+                    active = scanningFiles || grabbedFiles.isNotEmpty(),
+                    badge = grabbedFiles.size,
+                    onClick = {
+                        showGrabber = true
+                        requestGrabberScan()
+                    },
                 )
                 BrowserToolButton(
                     icon = if (bookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
@@ -711,6 +851,12 @@ fun BrowserScreen(
                     icon = Icons.Rounded.History,
                     description = "History",
                     onClick = { showHistory = true },
+                )
+                BrowserToolButton(
+                    icon = Icons.Rounded.Settings,
+                    description = "Browser settings",
+                    active = showSettings,
+                    onClick = { showSettings = true },
                 )
             }
         }
@@ -904,6 +1050,375 @@ fun BrowserScreen(
             }
         }
     }
+
+    if (showGrabber) {
+        CronosBottomSheet(
+            onDismissRequest = { showGrabber = false },
+            glow = CronosCyan,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Files on this page",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Grab links and media into Download Manager",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CronosCyan.copy(alpha = 0.14f))
+                        .border(0.8.dp, CronosCyan.copy(alpha = 0.4f), RoundedCornerShape(50))
+                        .bounceClick(pressedScale = 0.94f) { requestGrabberScan() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = "Scan again",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CronosCyan,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            when {
+                scanningFiles && grabbedFiles.isEmpty() -> {
+                    Text(
+                        text = "Scanning page for downloadable files…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                grabbedFiles.isEmpty() -> {
+                    Text(
+                        text = "No downloadable files found. Open a page with file links or media, then tap Scan again.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                else -> {
+                    PrimaryButton(
+                        text = "Download all (${grabbedFiles.size})",
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = Icons.Rounded.Download,
+                        onClick = { downloadAllDetected() },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 330.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        items(grabbedFiles, key = { it.url }) { file ->
+                            GrabFileRow(file = file, onDownload = { downloadDetectedFile(file) })
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Tap a file to add it to Download Manager. You can pause, resume or share it from there.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSettings) {
+        CronosBottomSheet(
+            onDismissRequest = { showSettings = false },
+            glow = CronosCyan,
+        ) {
+            var homeInput by remember(browserSettings.homeUrl) { mutableStateOf(browserSettings.homeUrl) }
+            val applyHome: () -> Unit = {
+                val raw = homeInput.trim()
+                if (raw.isEmpty()) {
+                    homeInput = ""
+                    updateSettings(browserSettings.copy(homeUrl = ""))
+                    showNotice("Using the built-in start page")
+                } else {
+                    val normalized = BrowserLogic.normalizeInput(raw, browserSettings.searchEngine)
+                    if (normalized != null && BrowserLogic.isHttpUrl(normalized)) {
+                        homeInput = normalized
+                        updateSettings(browserSettings.copy(homeUrl = normalized))
+                        showNotice("Homepage saved")
+                    } else {
+                        showNotice("Enter a valid web address")
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Browser settings",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(GlassWhite.copy(alpha = 0.08f))
+                        .bounceClick(pressedScale = 0.94f) { showSettings = false }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "SEARCH ENGINE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                )
+                BrowserSearchEngine.entries.chunked(3).forEach { rowEngines ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowEngines.forEach { engine ->
+                            GlassChip(
+                                text = engine.label,
+                                selected = browserSettings.searchEngine == engine,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    updateSettings(browserSettings.copy(searchEngine = engine))
+                                },
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "HOMEPAGE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(fieldBg)
+                        .border(0.8.dp, fieldRim, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicTextField(
+                        value = homeInput,
+                        onValueChange = { homeInput = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, color = TextPrimary),
+                        cursorBrush = SolidColor(CronosCyan),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { applyHome() }),
+                        decorationBox = { inner ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (homeInput.isEmpty()) {
+                                    Text(
+                                        text = "Built-in start page (blank)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextSecondary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SecondaryButton("Use start page", Modifier.weight(1f)) {
+                        homeInput = ""
+                        updateSettings(browserSettings.copy(homeUrl = ""))
+                        showNotice("Using the built-in start page")
+                    }
+                    PrimaryButton("Save homepage", Modifier.weight(1f)) { applyHome() }
+                }
+                Text(
+                    text = "TEXT SIZE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(90, 100, 110, 125, 150).forEach { zoom ->
+                        GlassChip(
+                            text = "$zoom%",
+                            selected = browserSettings.textZoom == zoom,
+                            modifier = Modifier.weight(1f),
+                            onClick = { updateSettings(browserSettings.copy(textZoom = zoom)) },
+                        )
+                    }
+                }
+                GlassChip(
+                    text = if (browserSettings.desktopMode) "Desktop site: On" else "Desktop site: Off",
+                    selected = browserSettings.desktopMode,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        updateSettings(browserSettings.copy(desktopMode = !browserSettings.desktopMode))
+                    },
+                )
+                GlassChip(
+                    text = if (browserSettings.autoGrabFiles) "Auto-grab files: On" else "Auto-grab files: Off",
+                    selected = browserSettings.autoGrabFiles,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val next = browserSettings.copy(autoGrabFiles = !browserSettings.autoGrabFiles)
+                        updateSettings(next)
+                        if (next.autoGrabFiles) {
+                            requestGrabberScan()
+                        } else {
+                            grabbedFiles = emptyList()
+                            scanningFiles = false
+                        }
+                    },
+                )
+                Text(
+                    text = "BROWSING DATA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SecondaryButton("Clear history", Modifier.weight(1f)) {
+                        store.clearHistory()
+                        history = emptyList()
+                        showNotice("History cleared")
+                    }
+                    SecondaryButton("Clear bookmarks", Modifier.weight(1f)) {
+                        store.clearBookmarks()
+                        bookmarks = emptyList()
+                        showNotice("Bookmarks cleared")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GrabFileRow(
+    file: DetectedFile,
+    onDownload: () -> Unit,
+) {
+    val icon = when (file.kind) {
+        GrabKind.Video -> Icons.Rounded.Movie
+        GrabKind.Audio -> Icons.Rounded.MusicNote
+        GrabKind.Image -> Icons.Rounded.Image
+        GrabKind.File -> Icons.Rounded.Description
+    }
+    val tint = when (file.kind) {
+        GrabKind.Video -> CronosBlue
+        GrabKind.Audio -> Color(0xFFA78BFA)
+        GrabKind.Image -> Success
+        GrabKind.File -> CronosCyan
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .bounceClick(pressedScale = 0.98f, onClick = onDownload)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = file.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${file.kind.label} · ${BrowserLogic.hostOf(file.url).ifBlank { "file" }}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(CronosCyan.copy(alpha = 0.16f))
+                .bounceClick(pressedScale = 0.90f, onClick = onDownload),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = "Download ${file.name}",
+                tint = CronosCyan,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -912,6 +1427,7 @@ private fun BrowserToolButton(
     description: String,
     enabled: Boolean = true,
     active: Boolean = false,
+    badge: Int = 0,
     onClick: () -> Unit,
 ) {
     Box(
@@ -938,6 +1454,25 @@ private fun BrowserToolButton(
             },
             modifier = Modifier.size(21.dp),
         )
+        if (badge > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 1.dp)
+                    .size(15.dp)
+                    .clip(CircleShape)
+                    .background(CronosCyan),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (badge > 9) "9+" else badge.toString(),
+                    color = Color(0xFF02060D),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -1019,5 +1554,18 @@ class BrowserBlobBridge(
     fun failed(message: String?) {
         val text = message?.trim()?.takeIf { it.isNotEmpty() } ?: "Page download failed."
         mainHandler.post { onMessage(text) }
+    }
+}
+
+/** Receives downloadable link/media candidates scanned from the current page. */
+class BrowserGrabberBridge(
+    private val onFiles: (String?, List<DetectedFile>) -> Unit,
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun onFiles(rawJson: String?, pageUrl: String?) {
+        val files = BrowserLogic.parseGrabberJson(rawJson, pageUrl)
+        mainHandler.post { onFiles(pageUrl, files) }
     }
 }
