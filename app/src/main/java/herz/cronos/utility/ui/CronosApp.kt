@@ -97,9 +97,11 @@ import herz.cronos.utility.ui.screens.AppUpdateDialog
 import herz.cronos.utility.ui.screens.ArchiveDetailsScreen
 import herz.cronos.utility.ui.screens.ArchiveViewerScreen
 import herz.cronos.utility.ui.screens.BatchExtractScreen
+import herz.cronos.utility.ui.screens.BrowserScreen
 import herz.cronos.utility.ui.screens.BrowseRequest
 import herz.cronos.utility.ui.screens.BrowseRequests
 import herz.cronos.utility.ui.screens.DashboardScreen
+import herz.cronos.utility.ui.screens.DownloadManagerScreen
 import herz.cronos.utility.ui.screens.FileBrowserScreen
 import herz.cronos.utility.ui.screens.FileManagerScreen
 import herz.cronos.utility.ui.screens.FpsHudScreen
@@ -107,6 +109,7 @@ import herz.cronos.utility.ui.screens.InstalledAppsScreen
 import herz.cronos.utility.ui.screens.LanTransferScreen
 import herz.cronos.utility.ui.screens.OnboardingScreen
 import herz.cronos.utility.ui.screens.SettingsScreen
+import herz.cronos.utility.ui.screens.SpeedTestScreen
 import herz.cronos.utility.ui.screens.TasksScreen
 import herz.cronos.utility.ui.screens.VpnScreen
 import herz.cronos.utility.ui.screens.ThemeScreen
@@ -142,6 +145,9 @@ private object Routes {
     const val FpsHud = "fps_hud"
     const val Apps = "apps"
     const val Tasks = "tasks"
+    const val Browser = "web_browser"
+    const val Downloads = "download_manager"
+    const val SpeedTest = "speedtest"
 
     fun browser(mode: BrowserMode) = "browser/${mode.name}"
 }
@@ -397,6 +403,9 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                         onOpenLan = { nav.navigate(Routes.Lan) { launchSingleTop = true } },
                         onOpenVpn = { nav.navigate(Routes.Vpn) { launchSingleTop = true } },
                         onOpenFpsHud = { nav.navigate(Routes.FpsHud) { launchSingleTop = true } },
+                        onOpenBrowser = { nav.navigate(Routes.Browser) { launchSingleTop = true } },
+                        onOpenDownloads = { nav.navigate(Routes.Downloads) { launchSingleTop = true } },
+                        onOpenSpeedTest = { nav.navigate(Routes.SpeedTest) { launchSingleTop = true } },
                         onOpenArchive = { archiveSheetPath = it },
                     )
                 }
@@ -443,6 +452,14 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                 composable(Routes.Vpn) { VpnScreen { nav.popBackStack() } }
                 composable(Routes.FpsHud) { FpsHudScreen { nav.popBackStack() } }
                 composable(Routes.Apps) { InstalledAppsScreen { nav.popBackStack() } }
+                composable(Routes.Browser) {
+                    BrowserScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenDownloads = { nav.navigate(Routes.Downloads) { launchSingleTop = true } },
+                    )
+                }
+                composable(Routes.Downloads) { DownloadManagerScreen { nav.popBackStack() } }
+                composable(Routes.SpeedTest) { SpeedTestScreen { nav.popBackStack() } }
             }
         }
 

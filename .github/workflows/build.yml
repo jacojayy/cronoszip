@@ -217,6 +217,54 @@ jobs:
             ./gradlew :app:testDebugUnitTest :app:assembleDebug --stacktrace 2>&1 | tee gradle-build.log
           fi
 
+      - name: Verify browser, download and speedtest unit tests ran
+        if: steps.gradle.outcome == 'success'
+        run: |
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          results_dir = Path("app/build/test-results/testDebugUnitTest")
+          required = {
+              "herz.cronos.utility.download.DownloadLogicTest",
+              "herz.cronos.utility.browser.BrowserLogicTest",
+              "herz.cronos.utility.speedtest.SpeedMathTest",
+          }
+          found = {}
+          failures = []
+          if not results_dir.is_dir():
+              print("::error title=Unit test results missing::No test results at " + str(results_dir))
+              sys.exit(1)
+          for path in sorted(results_dir.glob("TEST-*.xml")):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as exc:
+                  failures.append(f"{path.name}: unreadable XML ({exc})")
+                  continue
+              name = root.attrib.get("name", "")
+              tests = int(root.attrib.get("tests", "0"))
+              failed = int(root.attrib.get("failures", "0"))
+              errors = int(root.attrib.get("errors", "0"))
+              skipped = int(root.attrib.get("skipped", "0"))
+              found[name] = found.get(name, 0) + tests
+              if failed or errors:
+                  failures.append(f"{name}: {failed} failures, {errors} errors")
+              if tests == 0:
+                  failures.append(f"{name}: no tests executed")
+          missing = sorted(cls for cls in required if found.get(cls, 0) <= 0)
+          if missing:
+              failures.append("missing test classes: " + ", ".join(missing))
+          for cls in sorted(required):
+              print(f"{cls}: {found.get(cls, 0)} tests")
+          print(f"Total JUnit test classes: {len(found)}, total tests: {sum(found.values())}")
+          if failures:
+              for issue in failures:
+                  print(f"::error title=Unit test verification failed::{issue}")
+              sys.exit(1)
+          print("Browser, download manager and speedtest tests all ran and passed.")
+          PY
+
       - name: Prepare v3 rotation lineage
         id: lineage
         if: steps.gradle.outcome == 'success' && steps.signing_check.outputs.ready == 'true'

@@ -286,6 +286,11 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".service.DownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".service.WarpVpnService"
             android:exported="false"
             android:foregroundServiceType="dataSync|specialUse"

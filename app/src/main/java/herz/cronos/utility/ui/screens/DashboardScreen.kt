@@ -43,12 +43,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -174,6 +176,9 @@ fun DashboardScreen(
     onOpenLan: () -> Unit,
     onOpenVpn: () -> Unit,
     onOpenFpsHud: () -> Unit,
+    onOpenBrowser: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
+    onOpenSpeedTest: () -> Unit = {},
     onOpenArchive: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -252,6 +257,27 @@ fun DashboardScreen(
             Icons.Rounded.Speed,
             Color(0xFF22D3EE),
             onOpenFpsHud,
+        ),
+        BentoSpec(
+            "Browser",
+            "In-app web · downloads",
+            Icons.Rounded.Language,
+            Color(0xFF60A5FA),
+            onOpenBrowser,
+        ),
+        BentoSpec(
+            "Download Manager",
+            "Multi-part · pause/resume",
+            Icons.Rounded.Download,
+            Color(0xFF34D399),
+            onOpenDownloads,
+        ),
+        BentoSpec(
+            "Speedtest",
+            "Ping · download · upload",
+            Icons.Rounded.Bolt,
+            Color(0xFFF472B6),
+            onOpenSpeedTest,
         ),
     )
 
