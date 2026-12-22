@@ -835,7 +835,7 @@ object GameTurboController {
         }
         val changed = runCatching {
             manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-        }.getOrDefault(false)
+        }.isSuccess && manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
         if (changed) {
             previousDndFilter = current
             dndChangedBySession = true
@@ -852,7 +852,8 @@ object GameTurboController {
         val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         val ok = manager != null &&
             manager.isNotificationPolicyAccessGranted &&
-            runCatching { manager.setInterruptionFilter(previous) }.getOrDefault(false)
+            runCatching { manager.setInterruptionFilter(previous) }.isSuccess &&
+            manager.currentInterruptionFilter == previous
         if (ok) {
             dndChangedBySession = false
             previousDndFilter = null
