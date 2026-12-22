@@ -193,7 +193,7 @@ class DownloadLogicTest {
             segment.copy(downloaded = if (index == 0) 100L else 50L)
         }
         val updated = DownloadLogic.withSegmentProgress(task, segments)
-        assertEquals(150L, updated.downloadedBytes)
+        assertEquals(200L, updated.downloadedBytes)
         assertEquals(3, updated.segments.size)
     }
 
