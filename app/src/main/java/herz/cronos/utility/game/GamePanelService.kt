@@ -22,7 +22,6 @@ import android.view.animation.DecelerateInterpolator
 import android.animation.ValueAnimator
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -38,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -214,6 +214,8 @@ class GamePanelService : Service() {
                 maxHeightDp = maxHeightDp,
                 onMinimize = { hidePanel(returnToLauncher = true) },
                 onClose = { closeOverlay() },
+                onMove = { dx, dy -> movePanel(dx, dy) },
+                onMoveEnd = { savePanelPosition() },
             )
         }
         val params = WindowManager.LayoutParams(
@@ -225,7 +227,9 @@ class GamePanelService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = dp(10f)
+            x = prefs?.getInt(KEY_PANEL_X, 0) ?: 0
+            y = (prefs?.getInt(KEY_PANEL_Y, dp(10f)) ?: dp(10f))
+                .coerceIn(dp(8f), (dm.heightPixels - dp(180f)).coerceAtLeast(dp(8f)))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching {
                     flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
@@ -239,6 +243,26 @@ class GamePanelService : Service() {
             ui.panelOpen = false
             view.post { ui.panelOpen = true }
         }
+    }
+
+    private fun movePanel(dx: Float, dy: Float) {
+        val wm = windowManager ?: return
+        val view = panelView ?: return
+        val params = panelParams ?: return
+        val dm = resources.displayMetrics
+        val maxX = ((dm.widthPixels - params.width) / 2).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - view.height - dp(24f)).coerceAtLeast(dp(8f))
+        params.x = (params.x + dx).roundToInt().coerceIn(-maxX, maxX)
+        params.y = (params.y - dy).roundToInt().coerceIn(dp(8f), maxY)
+        runCatching { wm.updateViewLayout(view, params) }
+    }
+
+    private fun savePanelPosition() {
+        val params = panelParams ?: return
+        prefs?.edit()
+            ?.putInt(KEY_PANEL_X, params.x)
+            ?.putInt(KEY_PANEL_Y, params.y)
+            ?.apply()
     }
 
     private fun hidePanel(returnToLauncher: Boolean) {
@@ -514,6 +538,8 @@ class GamePanelService : Service() {
         private const val KEY_X = "launcher_x"
         private const val KEY_Y = "launcher_y"
         private const val KEY_DOCK_LEFT = "dock_left"
+        private const val KEY_PANEL_X = "panel_x"
+        private const val KEY_PANEL_Y = "panel_y"
         private const val ACTION_START = "herz.cronos.utility.game.PANEL_START"
         private const val ACTION_OPEN_PANEL = "herz.cronos.utility.game.PANEL_OPEN"
         private const val ACTION_STOP = "herz.cronos.utility.game.PANEL_STOP"
@@ -706,6 +732,8 @@ private fun PanelContent(
     maxHeightDp: Float,
     onMinimize: () -> Unit,
     onClose: () -> Unit,
+    onMove: (Float, Float) -> Unit,
+    onMoveEnd: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -717,9 +745,6 @@ private fun PanelContent(
         animationSpec = tween(280),
         label = "panelOpen",
     )
-    val dragY = remember { Animatable(0f) }
-    val collapseThreshold = with(density) { 76.dp.toPx() }
-    val dragFadeDistance = with(density) { 300.dp.toPx() }
     val openSlideDistance = with(density) { 42.dp.toPx() }
 
     var clockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -795,7 +820,7 @@ private fun PanelContent(
         ?: state.message
         ?: when {
             !state.access.elevated -> "Tweaks need Shizuku or root access (${state.access.label})."
-            else -> "Ready · drag the header down to minimize."
+            else -> "Ready · drag the header to move the panel."
         }
     val statusColor = when {
         cleanFlash != null -> Color(0xFF8FE8FF)
@@ -809,10 +834,10 @@ private fun PanelContent(
             .heightIn(max = maxHeightDp.dp)
             .padding(horizontal = 6.dp, vertical = 8.dp)
             .graphicsLayer {
-                alpha = openProgress * (1f - dragY.value / dragFadeDistance).coerceIn(0.35f, 1f)
+                alpha = openProgress
                 scaleX = 0.92f + 0.08f * openProgress
                 scaleY = 0.92f + 0.08f * openProgress
-                translationY = (1f - openProgress) * openSlideDistance + dragY.value
+                translationY = (1f - openProgress) * openSlideDistance
             },
     ) {
         Column(
@@ -841,23 +866,12 @@ private fun PanelContent(
                     modifier = Modifier
                         .weight(1f)
                         .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { change, dragAmount ->
+                            detectDragGestures(
+                                onDragEnd = onMoveEnd,
+                                onDragCancel = onMoveEnd,
+                                onDrag = { change, dragAmount ->
                                     change.consume()
-                                    scope.launch {
-                                        dragY.snapTo((dragY.value + dragAmount).coerceAtLeast(0f))
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (dragY.value >= collapseThreshold) {
-                                        scope.launch { dragY.snapTo(0f) }
-                                        onMinimize()
-                                    } else {
-                                        scope.launch { dragY.animateTo(0f, tween(220)) }
-                                    }
-                                },
-                                onDragCancel = {
-                                    scope.launch { dragY.animateTo(0f, tween(220)) }
+                                    onMove(dragAmount.x, dragAmount.y)
                                 },
                             )
                         },
