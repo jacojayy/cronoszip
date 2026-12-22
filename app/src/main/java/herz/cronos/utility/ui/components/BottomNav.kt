@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +63,7 @@ import androidx.compose.foundation.layout.Arrangement
 enum class MainTab(val label: String, val icon: ImageVector) {
     Home("Home", Icons.Rounded.Home),
     Browse("Browse", Icons.Rounded.Folder),
+    Games("Games", Icons.Rounded.SportsEsports),
     Tasks("Tasks", Icons.Rounded.Sync),
     Settings("Settings", Icons.Rounded.Settings),
 }

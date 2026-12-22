@@ -105,6 +105,7 @@ import herz.cronos.utility.ui.screens.DownloadManagerScreen
 import herz.cronos.utility.ui.screens.FileBrowserScreen
 import herz.cronos.utility.ui.screens.FileManagerScreen
 import herz.cronos.utility.ui.screens.FpsHudScreen
+import herz.cronos.utility.ui.screens.GamesScreen
 import herz.cronos.utility.ui.screens.InstalledAppsScreen
 import herz.cronos.utility.ui.screens.LanTransferScreen
 import herz.cronos.utility.ui.screens.OnboardingScreen
@@ -148,6 +149,7 @@ private object Routes {
     const val Browser = "web_browser"
     const val Downloads = "download_manager"
     const val SpeedTest = "speedtest"
+    const val Games = "games"
 
     fun browser(mode: BrowserMode) = "browser/${mode.name}"
 }
@@ -202,6 +204,7 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
     val currentTab: MainTab? = when (currentRoute) {
         Routes.Home -> MainTab.Home
         Routes.Files -> MainTab.Browse
+        Routes.Games -> MainTab.Games
         Routes.Tasks -> MainTab.Tasks
         Routes.Settings -> MainTab.Settings
         else -> null
@@ -406,6 +409,7 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                         onOpenBrowser = { nav.navigate(Routes.Browser) { launchSingleTop = true } },
                         onOpenDownloads = { nav.navigate(Routes.Downloads) { launchSingleTop = true } },
                         onOpenSpeedTest = { nav.navigate(Routes.SpeedTest) { launchSingleTop = true } },
+                        onOpenGames = { navigateTab(nav, MainTab.Games) },
                         onOpenArchive = { archiveSheetPath = it },
                     )
                 }
@@ -416,6 +420,9 @@ fun CronosApp(viewModel: CronosViewModel = viewModel()) {
                         onOpenBatchExtract = { batchSheetOpen = true },
                         onBackToHome = { nav.popBackStack(Routes.Home, inclusive = false) },
                     )
+                }
+                composable(Routes.Games) {
+                    GamesScreen(onOpenFpsHud = { nav.navigate(Routes.FpsHud) { launchSingleTop = true } })
                 }
                 composable(Routes.Tasks) {
                     TasksScreen(
@@ -694,6 +701,7 @@ private fun navigateTab(nav: NavHostController, tab: MainTab) {
     val route = when (tab) {
         MainTab.Home -> Routes.Home
         MainTab.Browse -> Routes.Files
+        MainTab.Games -> Routes.Games
         MainTab.Tasks -> Routes.Tasks
         MainTab.Settings -> Routes.Settings
     }
@@ -704,12 +712,14 @@ private fun navigateTab(nav: NavHostController, tab: MainTab) {
 }
 
 private fun isMainTabRoute(route: String?): Boolean =
-    route == Routes.Home || route == Routes.Files || route == Routes.Tasks || route == Routes.Settings
+    route == Routes.Home || route == Routes.Files || route == Routes.Games ||
+        route == Routes.Tasks || route == Routes.Settings
 
 private fun mainTabIndex(route: String?): Int = when (route) {
     Routes.Home -> 0
     Routes.Files -> 1
-    Routes.Tasks -> 2
-    Routes.Settings -> 3
+    Routes.Games -> 2
+    Routes.Tasks -> 3
+    Routes.Settings -> 4
     else -> 0
 }

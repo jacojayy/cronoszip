@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
@@ -179,6 +180,7 @@ fun DashboardScreen(
     onOpenBrowser: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenSpeedTest: () -> Unit = {},
+    onOpenGames: () -> Unit = {},
     onOpenArchive: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -278,6 +280,13 @@ fun DashboardScreen(
             Icons.Rounded.Bolt,
             Color(0xFFF472B6),
             onOpenSpeedTest,
+        ),
+        BentoSpec(
+            "Games",
+            "Game Turbo · profiles",
+            Icons.Rounded.SportsEsports,
+            Color(0xFFA3E635),
+            onOpenGames,
         ),
     )
 

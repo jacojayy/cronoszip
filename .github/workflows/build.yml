@@ -230,6 +230,7 @@ jobs:
               "herz.cronos.utility.download.DownloadLogicTest",
               "herz.cronos.utility.browser.BrowserLogicTest",
               "herz.cronos.utility.speedtest.SpeedMathTest",
+              "herz.cronos.utility.game.PerfLogicTest",
           }
           found = {}
           failures = []

@@ -2,6 +2,8 @@ package herz.cronos.utility
 
 import android.app.Application
 import android.system.Os
+import herz.cronos.utility.data.AppPrefs
+import herz.cronos.utility.game.GameTurboController
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -11,6 +13,10 @@ class CronosApplication : Application() {
         val stateDir = File(filesDir, "hatchzip-state").apply { mkdirs() }
         runCatching { Os.setenv("HATCHZIP_STATE_DIR", stateDir.absolutePath, true) }
         sweepOrphanedTempFiles()
+        runCatching {
+            AppPrefs.load(this)
+            GameTurboController.initialize(this)
+        }
     }
 
     private fun sweepOrphanedTempFiles() {
