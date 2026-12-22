@@ -96,7 +96,7 @@ class PerfLogicTest {
 
         val features = setOf(TurboFeature.CpuGovernor, TurboFeature.ThermalDisable, TurboFeature.FanMax)
         assertEquals(features, PerfLogic.decodeFeatures(PerfLogic.encodeFeatures(features)))
-        assertTrue(PerfLogic.decodeFeatures("bogus,cpu_governor").containsOnly(TurboFeature.CpuGovernor))
+        assertEquals(setOf(TurboFeature.CpuGovernor), PerfLogic.decodeFeatures("bogus,cpu_governor"))
 
         val options = setOf(SessionOption.PauseDownloads, SessionOption.Dnd)
         assertEquals(options, PerfLogic.decodeOptions(PerfLogic.encodeOptions(options)))
@@ -336,7 +336,8 @@ class PerfLogicTest {
         assertFalse(failed.killOk)
         assertFalse(failed.dropOk)
         assertEquals("not allowed", failed.killDetail)
-        assertEquals("Deep clean could not change this device.", failed.summary())
+        assertTrue(failed.summary().startsWith("Deep clean could not change this device."))
+        assertTrue(failed.summary().contains("not allowed"))
         assertEquals(0L, failed.freedKb ?: -1L)
 
         val temps = PerfLogic.parseSampledTemps(
