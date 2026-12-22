@@ -745,7 +745,6 @@ private fun PanelContent(
         animationSpec = tween(280),
         label = "panelOpen",
     )
-    val dragFadeDistance = with(density) { 300.dp.toPx() }
     val openSlideDistance = with(density) { 42.dp.toPx() }
 
     var clockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -821,7 +820,7 @@ private fun PanelContent(
         ?: state.message
         ?: when {
             !state.access.elevated -> "Tweaks need Shizuku or root access (${state.access.label})."
-            else -> "Ready · drag the header down to minimize."
+            else -> "Ready · drag the header to move the panel."
         }
     val statusColor = when {
         cleanFlash != null -> Color(0xFF8FE8FF)
@@ -835,10 +834,10 @@ private fun PanelContent(
             .heightIn(max = maxHeightDp.dp)
             .padding(horizontal = 6.dp, vertical = 8.dp)
             .graphicsLayer {
-                alpha = openProgress * (1f - dragY.value / dragFadeDistance).coerceIn(0.35f, 1f)
+                alpha = openProgress
                 scaleX = 0.92f + 0.08f * openProgress
                 scaleY = 0.92f + 0.08f * openProgress
-                translationY = (1f - openProgress) * openSlideDistance + dragY.value
+                translationY = (1f - openProgress) * openSlideDistance
             },
     ) {
         Column(
